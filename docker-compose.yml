@@ -1,0 +1,10 @@
+services:
+  vol-surface:
+    build: .
+    image: vol-surface:latest
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    # The yfinance (US, delayed) source works in the container as-is.
+    # The futu (live HK) source depends on the SSH tunnel + OpenD on the host,
+    # so run that path natively instead of inside the container.
