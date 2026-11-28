@@ -47,6 +47,22 @@ The same commands live in `scripts/`:
 ./scripts/start-jupyter.sh              Jupyter Lab
 ```
 
+## Docker
+
+```bash
+docker build -t vol-surface .
+docker run -p 8000:8000 vol-surface
+```
+
+Or with Compose:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8000. The `yfinance` source works in the container as-is;
+the `futu` source needs the host's SSH tunnel and OpenD, so run that natively.
+
 ## Futu (live HK)
 
 OpenD has to be running and logged in on the machine with your Futu account.
