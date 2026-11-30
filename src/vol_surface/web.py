@@ -26,7 +26,14 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .core import build_vol_surface, plot_vol_surface
+from .core import (
+    X_CHOICES,
+    Y_CHOICES,
+    Z_CHOICES,
+    axis_label,
+    build_vol_surface,
+    plot_vol_surface,
+)
 from .live_futu import build_vol_surface_futu
 
 __all__ = ["app", "run"]
@@ -77,6 +84,9 @@ def _build(
     min_volume: float,
     use: str,
     max_spread: float | None,
+    x: str,
+    y: str,
+    z: str,
 ) -> dict:
     if source == "futu":
         df, S0, r, q = build_vol_surface_futu(
@@ -89,7 +99,7 @@ def _build(
             use=use,
             max_spread=max_spread,
         )
-        label = f"{ticker} [futu live]"
+        tag = "futu live"
     else:
         df, S0, r, q = build_vol_surface(
             ticker,
@@ -100,9 +110,21 @@ def _build(
             min_volume=min_volume,
             use="mid" if use == "auto" else use,
         )
-        label = f"{ticker} [yfinance]"
+        tag = "yfinance"
 
-    fig = plot_vol_surface(df, S0, title=f"{label} implied vol surface")
+    # Both builders stash the broker's company name on df.attrs. Fall back to the
+    # bare ticker when the lookup failed (offline, odd symbol, flaky .info).
+    name = df.attrs.get("name")
+    label = f"{ticker} · {name} [{tag}]" if name else f"{ticker} [{tag}]"
+
+    fig = plot_vol_surface(
+        df,
+        S0,
+        x=x,
+        y=y,
+        z=z,
+        title=f"{label} {axis_label(z).lower()} surface",
+    )
 
     columns = ["expiry", "days", "K", "moneyness", "bid", "ask", "mid", "iv"]
     if "futu_iv" in df.columns:
@@ -115,7 +137,9 @@ def _build(
     return {
         "label": label,
         "ticker": ticker,
+        "name": name,
         "source": source,
+        "axes": {"x": x, "y": y, "z": z},
         "spot": _round(S0, 4),
         "r": _round(r, 6),
         "q": _round(q, 6),
@@ -141,6 +165,9 @@ def api_surface(
     min_volume: float = Query(0, ge=0),
     use: str = Query("mid", pattern="^(mid|auto|last)$"),
     max_spread: float | None = Query(0.75, ge=0, le=10),
+    x: str = Query("moneyness", pattern=f"^({'|'.join(X_CHOICES)})$"),
+    y: str = Query("days", pattern=f"^({'|'.join(Y_CHOICES)})$"),
+    z: str = Query("iv", pattern=f"^({'|'.join(Z_CHOICES)})$"),
     refresh: bool = Query(False),
 ):
     ticker = ticker.strip()
@@ -157,6 +184,9 @@ def api_surface(
         min_volume,
         use,
         max_spread,
+        x,
+        y,
+        z,
     )
     if not refresh:
         cached = _cache_get(key)
@@ -171,7 +201,18 @@ def api_surface(
                 if cached is not None:
                     return JSONResponse({**cached, "cached": True})
             payload = _build(
-                ticker, source, type, max_expiries, max_days, min_oi, min_volume, use, max_spread
+                ticker,
+                source,
+                type,
+                max_expiries,
+                max_days,
+                min_oi,
+                min_volume,
+                use,
+                max_spread,
+                x,
+                y,
+                z,
             )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -184,6 +225,12 @@ def api_surface(
 
     _cache_put(key, payload)
     return JSONResponse({**payload, "cached": False})
+
+
+@app.get("/api/axes")
+def api_axes():
+    """Which fields each axis accepts, so the UI can build its dropdowns."""
+    return {"x": list(X_CHOICES), "y": list(Y_CHOICES), "z": list(Z_CHOICES)}
 
 
 @app.get("/api/sources")

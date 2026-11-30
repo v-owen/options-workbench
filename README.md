@@ -100,9 +100,29 @@ fig = plot_vol_surface(df, S0)
 fig.show()
 ```
 
+### Choosing the axes
+
+The plot is not hard-wired to moneyness × tenor — `x`, `y` and `z` name any
+numeric column:
+
+```python
+fig = plot_vol_surface(df, S0, x="K", y="T", z="mid")   # strike × years × price
+```
+
+| Axis | Choices |
+|---|---|
+| `x` | `moneyness` (K/S), `K`, `days`, `T` |
+| `y` | the *other* dimension — one strike field + one tenor field |
+| `z` | `iv`, `futu_iv`, `futu_delta`, `mid`, `open_interest`, `volume` |
+
+An option chain has only **two independent dimensions** (strike and tenor), so
+`x`/`y` are two representations of that pair. Pairing both members of one family
+(`K`+`moneyness`, or `days`+`T`) raises `ValueError` — the grid would be singular
+because one column is an affine transform of the other.
+
 `build_vol_surface` uses mid prices and drops zero bid/ask. It estimates `r`
 from the 13-week T-bill (`^IRX`) and `q` from trailing dividends; both can be
-overridden.
+overridden. The underlying's name is on `df.attrs["name"]`.
 
 ## Layout
 

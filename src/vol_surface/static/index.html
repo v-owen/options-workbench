@@ -42,7 +42,6 @@
     padding: 14px 0; border-bottom: 1px solid var(--line); margin-bottom: 14px;
   }
   .brand { display: flex; align-items: center; gap: 11px; }
-  .mark { width: 12px; height: 12px; background: var(--accent); border-radius: 2px; flex: 0 0 auto; }
   .title {
     font-size: 14px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
     line-height: 1.1;
@@ -102,6 +101,11 @@
 
   /* ── presets ─────────────────────────────────────────── */
   .presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+  .axes {
+    display: grid; gap: 12px; margin-top: 12px; padding-top: 12px;
+    border-top: 1px solid var(--line-soft);
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
   .chip {
     background: transparent; border: 1px solid var(--line); color: var(--text);
     border-radius: 2px; padding: 4px 10px; font-size: 12px; cursor: pointer; font-family: var(--mono);
@@ -183,7 +187,6 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="mark"></span>
       <div class="brand-txt">
         <div class="title">Vol Surface</div>
         <div class="sub">implied volatility · moneyness × tenor</div>
@@ -222,6 +225,21 @@
     <div class="presets" id="presets"></div>
 
     <div id="sourceHint"></div>
+
+    <div class="axes">
+      <div class="field">
+        <label for="axX">X axis</label>
+        <select id="axX"></select>
+      </div>
+      <div class="field">
+        <label for="axY">Y axis</label>
+        <select id="axY"></select>
+      </div>
+      <div class="field">
+        <label for="axZ">Z axis / colour</label>
+        <select id="axZ"></select>
+      </div>
+    </div>
 
     <details class="adv">
       <summary>Advanced filters</summary>
@@ -305,6 +323,7 @@
       if (key === "source") {
         renderPresets();
         renderSourceHint();
+        renderAxes();   // futu_iv / futu_delta only exist for the futu source
         // A US symbol is not a valid HK code: swap in a market-appropriate default
         // so "futu" never gets submitted with something like SPY.
         $("ticker").value = PRESETS[state.source][0][0];
@@ -326,8 +345,60 @@
     });
   }
 
-  let futuLive = null;  // null = unknown, true/false once probed
+  // ── axis pickers ────────────────────────────────────────────────────────────
+  // An option chain has only two independent dimensions (strike and tenor), so
+  // X and Y are two *representations* of that pair. Picking both members of one
+  // family (K + moneyness, or days + T) is degenerate, so we hide those options
+  // rather than letting the server reject the request.
+  const AXIS_FAMILY = { days: "tenor", T: "tenor", moneyness: "strike", K: "strike" };
+  const AXIS_LABEL = {
+    moneyness: "moneyness (K/S)", K: "strike", days: "days to expiry", T: "tenor (years)",
+    iv: "implied vol", futu_iv: "futu IV", futu_delta: "futu delta",
+    mid: "option mid", open_interest: "open interest", volume: "volume",
+  };
+  let AXES = { x: ["moneyness", "K", "days", "T"], y: ["days", "T", "moneyness", "K"], z: ["iv"] };
 
+  function fillAxis(id, fields, selected) {
+    const el = $(id);
+    el.innerHTML = "";
+    for (const f of fields) {
+      const o = document.createElement("option");
+      o.value = f;
+      o.textContent = AXIS_LABEL[f] || f;
+      if (f === selected) o.selected = true;
+      el.appendChild(o);
+    }
+  }
+
+  // futu_iv / futu_delta only exist when the broker supplies them.
+  function zFields() {
+    return AXES.z.filter((f) => state.source === "futu" || !f.startsWith("futu_"));
+  }
+
+  function renderAxes() {
+    const curX = $("axX").value || "moneyness";
+    const curY = $("axY").value || "days";
+    const curZ = $("axZ").value || "iv";
+
+    fillAxis("axX", AXES.x, AXES.x.includes(curX) ? curX : AXES.x[0]);
+
+    const famX = AXIS_FAMILY[$("axX").value];
+    const yFields = AXES.y.filter((f) => AXIS_FAMILY[f] !== famX);
+    fillAxis("axY", yFields, yFields.includes(curY) ? curY : yFields[0]);
+
+    const zf = zFields();
+    fillAxis("axZ", zf, zf.includes(curZ) ? curZ : zf[0]);
+  }
+
+  async function loadAxes() {
+    try {
+      const a = await (await fetch("/api/axes")).json();
+      if (a && a.x && a.y && a.z) AXES = a;
+    } catch { /* keep the built-in defaults */ }
+    renderAxes();
+  }
+
+  let futuLive = null;  // null = unknown, true/false once probed
   function renderSourceHint() {
     const box = $("sourceHint");
     if (state.source === "futu") {
@@ -450,7 +521,10 @@
     go.innerHTML = '<span class="spinner"></span>Building…';
     clearMsg();
 
-    const p = new URLSearchParams({ ticker, source: state.source, type: state.type });
+    const p = new URLSearchParams({
+      ticker, source: state.source, type: state.type,
+      x: $("axX").value, y: $("axY").value, z: $("axZ").value,
+    });
     const opt = { max_expiries: num("maxExpiries"), max_days: num("maxDays"),
                   min_oi: num("minOi"), use: $("use").value, max_spread: num("maxSpread") };
     for (const [k, v] of Object.entries(opt)) if (v !== null) p.set(k, v);
@@ -541,7 +615,11 @@
   seg("typeSeg", "type");
   renderPresets();
   renderSourceHint();
+  loadAxes();
   loadSources();
+
+  // Changing X re-derives the valid Y list (they must be different dimensions).
+  $("axX").addEventListener("change", renderAxes);
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(false); });
 
