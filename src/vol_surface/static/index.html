@@ -406,8 +406,10 @@
         box.className = "warn";
         box.innerHTML =
           '<span class="tag live">live</span>' +
-          '<b>futu = live HK quotes</b> — but OpenD is offline right now. ' +
-          'Run <code>./scripts/futu_tunnel.sh open</code> and start OpenD on the mini.';
+          '<b>futu = live HK quotes</b> — unavailable. ' +
+          'Install the optional extra with <code>uv sync --extra futu</code>, ' +
+          'then run <code>./scripts/futu_tunnel.sh open</code> on the machine ' +
+          'that holds the Futu login. The yfinance source works without it.';
       } else {
         box.className = "";
         box.innerHTML =

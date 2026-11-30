@@ -6,7 +6,6 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
-    "futu-api>=10.12.7208",
     "jupyterlab>=4.6.6",
     "numpy>=2.5.5",
     "pandas>=3.1.1",
@@ -17,6 +16,13 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
     "vollib>=1.0.11",
     "yfinance>=1.8.0",
+]
+
+[project.optional-dependencies]
+# Live HK data via Futu OpenD. Optional so the web UI and yfinance source
+# install and run without a Futu account, OpenD, or the futu-api SDK.
+futu = [
+    "futu-api>=10.12.7208",
 ]
 
 [project.scripts]

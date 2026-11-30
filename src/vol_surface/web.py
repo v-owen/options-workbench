@@ -264,6 +264,8 @@ def _probe_futu() -> tuple[bool, str]:
         if not state.get("qot_logined"):
             return False, "OpenD is running but not logged in"
         return True, "live HK quotes via OpenD"
+    except ImportError:
+        return False, "futu-api not installed — run `uv sync --extra futu`"
     except RuntimeError as exc:
         return False, f"OpenD not ready: {exc}"
     except Exception as exc:

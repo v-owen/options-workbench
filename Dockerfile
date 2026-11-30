@@ -9,10 +9,11 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-# Install dependencies only. The project itself is imported from /app/src at
-# runtime (PYTHONPATH), which keeps the static/ UI files next to web.py.
+# Install dependencies only (no dev tools or optional Futu extra). The project
+# itself is imported from /app/src at runtime (PYTHONPATH), which keeps the
+# static/ UI files next to web.py.
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project
 
 # ---- runtime ----
 FROM python:3.12-slim

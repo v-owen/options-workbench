@@ -110,9 +110,10 @@ class FutuLive:
     ) -> None:
         try:
             from futu import OpenQuoteContext
-        except ImportError as exc:  # pragma: no cover - dependency hint
+        except ImportError as exc:  # pragma: no cover - optional dependency
             raise ImportError(
-                "futu-api is not installed; run `uv sync` in the project root"
+                "futu-api is not installed; run `uv sync --extra futu` in the "
+                "project root (the yfinance source works without it)"
             ) from exc
 
         self.host = host

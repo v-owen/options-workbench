@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 from vol_surface import live_futu
 from vol_surface.live_futu import FutuLive, build_vol_surface_futu, normalize_code
+
+
+@pytest.fixture
+def fake_futu(monkeypatch):
+    """Make the optional futu SDK importable without installing it."""
+    monkeypatch.setitem(
+        sys.modules, "futu", SimpleNamespace(OpenQuoteContext=object)
+    )
 
 
 @pytest.mark.parametrize(
@@ -32,7 +42,7 @@ def test_normalize_code_rejects_unknown_tickers(ticker):
         normalize_code(ticker)
 
 
-def test_connection_error_is_explicit(monkeypatch):
+def test_connection_error_is_explicit(monkeypatch, fake_futu):
     def refuse(*args, **kwargs):
         raise OSError("connection refused")
 
@@ -40,6 +50,14 @@ def test_connection_error_is_explicit(monkeypatch):
 
     with pytest.raises(ConnectionError, match="cannot reach Futu OpenD"):
         FutuLive(connect_timeout=0.1)
+
+
+def test_missing_futu_extra_has_install_hint(monkeypatch):
+    # None in sys.modules makes "from futu import ..." raise ImportError.
+    monkeypatch.setitem(sys.modules, "futu", None)
+
+    with pytest.raises(ImportError, match=r"uv sync --extra futu"):
+        FutuLive()
 
 
 class _FakeCtx:

@@ -121,6 +121,19 @@ def test_sources_endpoint_uses_cached_probe(monkeypatch, client):
     assert payload["yfinance"]["ok"] is True
 
 
+def test_probe_reports_missing_futu_extra(monkeypatch):
+    from vol_surface import live_futu
+
+    def missing(*args, **kwargs):
+        raise ImportError("futu-api is not installed")
+
+    monkeypatch.setattr(live_futu, "FutuLive", missing)
+
+    ok, note = web._probe_futu()
+    assert ok is False
+    assert "uv sync --extra futu" in note
+
+
 @pytest.mark.parametrize(
     ("value", "digits", "expected"),
     [
