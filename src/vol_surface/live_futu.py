@@ -25,12 +25,14 @@ Caveats worth remembering:
 
 from __future__ import annotations
 
+import math
+import socket
 import time
 from datetime import datetime
 
 import pandas as pd
 
-from .core import implied_vol
+from .core import _as_float, finalize_surface
 
 __all__ = [
     "FutuLive",
@@ -63,12 +65,11 @@ def normalize_code(ticker: str) -> str:
     if not t:
         raise ValueError("empty ticker")
 
-    if "." in t:
-        market, _, rest = t.partition(".")
-        if market in _KNOWN_MARKETS and rest:
-            if market == "HK" and rest.isdigit():
-                return f"HK.{int(rest):05d}"
-            return f"{market}.{rest}"
+    market, sep, rest = t.partition(".")
+    if sep and market in _KNOWN_MARKETS and rest:
+        if market == "HK" and rest.isdigit():
+            return f"HK.{int(rest):05d}"
+        return f"{market}.{rest}"
 
     if t.endswith(".HK"):
         t = t[:-3]
@@ -78,6 +79,17 @@ def normalize_code(ticker: str) -> str:
     raise ValueError(
         f"cannot map {ticker!r} to a Futu code; pass an explicit market prefix "
         f"(e.g. 'HK.00700' or 'US.SPY')"
+    )
+
+
+def _connection_error(
+    host: str, port: int, exc: Exception | None = None
+) -> ConnectionError:
+    reason = f" ({exc})" if exc else ""
+    return ConnectionError(
+        f"cannot reach Futu OpenD at {host}:{port}{reason}.\n"
+        "Start OpenD on the host that holds the Futu login, then tunnel it:\n"
+        "  ./scripts/futu_tunnel.sh open"
     )
 
 
@@ -105,15 +117,19 @@ class FutuLive:
 
         self.host = host
         self.port = port
+
+        # OpenQuoteContext has no timeout of its own; probe the socket first so
+        # a dead tunnel fails fast instead of hanging on connect.
+        try:
+            with socket.create_connection((host, port), timeout=connect_timeout):
+                pass
+        except OSError as exc:
+            raise _connection_error(host, port, exc) from exc
+
         try:
             self.ctx = OpenQuoteContext(host=host, port=port)
         except Exception as exc:  # pragma: no cover - network dependent
-            raise ConnectionError(
-                f"cannot reach Futu OpenD at {host}:{port} ({exc}).\n"
-                "Start OpenD on the host that holds the Futu login, then tunnel it:\n"
-                "  ./scripts/futu_tunnel.sh open"
-            ) from exc
-        self._connect_timeout = connect_timeout
+            raise _connection_error(host, port, exc) from exc
 
     # -- lifecycle --------------------------------------------------------- #
     def close(self) -> None:
@@ -129,7 +145,8 @@ class FutuLive:
         self.close()
 
     # -- data -------------------------------------------------------------- #
-    def _check(self, ret, data, what: str):
+    @staticmethod
+    def _check(ret, data, what: str):
         if ret != 0:
             raise RuntimeError(f"Futu {what} failed: {data}")
         return data
@@ -142,35 +159,39 @@ class FutuLive:
             for hint in ("frequency", "too high", "too many", "rate", "exceed", "limit")
         )
 
-    def _retry(self, fn, what: str, attempts: int = 3):
+    def _retry(self, fn, attempts: int = 3):
         """Run ``fn``, backing off when OpenD reports a quota breach.
 
         Futu allows 10 ``get_option_chain`` calls per 30 seconds, so building two
         surfaces back to back trips it. Waiting beats failing.
         """
         delay = 4.0
-        last: Exception | None = None
+        attempts = max(1, attempts)
         for attempt in range(attempts):
             try:
                 return fn()
             except Exception as exc:
-                last = exc
                 if not self._is_rate_limit(exc) or attempt == attempts - 1:
                     raise
                 time.sleep(delay)
                 delay *= 2
-        raise last  # pragma: no cover - unreachable
+
+    def global_state(self) -> dict:
+        """OpenD's global state, including ``qot_logined``."""
+        ret, data = self.ctx.get_global_state()
+        if ret != 0 or not isinstance(data, dict):
+            raise RuntimeError(f"Futu get_global_state failed: {data}")
+        return data
 
     def snapshot(self, codes: list[str]) -> pd.DataFrame:
-        """Snapshot up to 400 codes per request, batched and paced."""
+        """Batched snapshots of up to 200 codes per request, paced between calls."""
         frames = []
         for i in range(0, len(codes), _SNAPSHOT_BATCH):
             batch = codes[i : i + _SNAPSHOT_BATCH]
             data = self._retry(
                 lambda b=batch: self._check(
                     *self.ctx.get_market_snapshot(b), what="get_market_snapshot"
-                ),
-                what="get_market_snapshot",
+                )
             )
             frames.append(data)
             if i + _SNAPSHOT_BATCH < len(codes):
@@ -186,7 +207,7 @@ class FutuLive:
             raise RuntimeError(f"no snapshot returned for {code}")
         row = df.iloc[0]
         for col in ("last_price", "prev_close_price"):
-            val = float(row.get(col) or 0.0)
+            val = _as_float(row.get(col))
             if val > 0:
                 return val
         raise RuntimeError(f"no usable price for {code} (market closed and no prev close?)")
@@ -232,8 +253,7 @@ class FutuLive:
                     code, start=start, end=end, option_type=option_type.upper()
                 ),
                 what=f"get_option_chain({start}..{end})",
-            ),
-            what="get_option_chain",
+            )
         )
 
 
@@ -327,18 +347,17 @@ def build_vol_surface_futu(
                 if isinstance(info, pd.DataFrame):  # duplicate codes, keep first
                     info = info.iloc[0]
 
-                strike = row.get("option_strike_price")
-                if not strike or float(strike) <= 0:
-                    strike = info.get("strike_price")
-                strike = float(strike)
+                strike = _as_float(row.get("option_strike_price"))
+                if strike <= 0:
+                    strike = _as_float(info.get("strike_price"))
                 if strike <= 0:
                     continue
 
-                bid = float(row.get("bid_price") or 0.0)
-                ask = float(row.get("ask_price") or 0.0)
-                last = float(row.get("last_price") or 0.0)
-                oi = float(row.get("option_open_interest") or 0.0)
-                vol = float(row.get("volume") or 0.0)
+                bid = _as_float(row.get("bid_price"))
+                ask = _as_float(row.get("ask_price"))
+                last = _as_float(row.get("last_price"))
+                oi = _as_float(row.get("option_open_interest"))
+                vol = _as_float(row.get("volume"))
                 if oi < min_oi or vol < min_volume:
                     continue
 
@@ -363,8 +382,8 @@ def build_vol_surface_futu(
                     if (ask - bid) / price > max_spread:
                         continue
 
-                futu_iv = row.get("option_implied_volatility")
-                futu_delta = row.get("option_delta")
+                broker_iv = _as_float(row.get("option_implied_volatility"), math.nan)
+                broker_delta = _as_float(row.get("option_delta"), math.nan)
                 rows.append(
                     dict(
                         expiry=exp,
@@ -376,29 +395,28 @@ def build_vol_surface_futu(
                         mid=price,
                         open_interest=oi,
                         volume=vol,
-                        futu_iv=float(futu_iv) / 100.0 if futu_iv else float("nan"),
-                        futu_delta=float(futu_delta) if futu_delta is not None else float("nan"),
+                        futu_iv=broker_iv / 100.0 if broker_iv > 0 else math.nan,
+                        futu_delta=broker_delta,
                     )
                 )
             if idx + 1 < len(expiries):
                 time.sleep(_CHAIN_PAUSE)
 
     df = pd.DataFrame(rows)
-    if df.empty:
-        detail = ("\n  " + "\n  ".join(errors[:5])) if errors else ""
-        raise ValueError(
+    detail = ("\n  " + "\n  ".join(errors[:5])) if errors else ""
+    df = finalize_surface(
+        df,
+        S0,
+        r,
+        q,
+        flag,
+        name=stock_name,
+        empty_error=(
             "No usable Futu options found. Either the book is one-sided (market "
             "closed), the filters are too tight, or the account lacks the quote "
             f"package.{detail}\n"
             "Try `--use auto` or `--max-spread 0` to widen the net."
-        )
-
-    df["moneyness"] = df["K"] / S0
-    df["iv"] = implied_vol(
-        flag, df["mid"].to_numpy(), S0, df["K"].to_numpy(), df["T"].to_numpy(), r, q
+        ),
+        no_iv_error="Every Futu quote failed the IV inversion; market likely closed",
     )
-    df = df[df["iv"].notna() & (df["iv"] > 0)].reset_index(drop=True)
-    if df.empty:
-        raise ValueError("Every Futu quote failed the IV inversion; market likely closed")
-    df.attrs["name"] = stock_name
     return df, S0, r, q
