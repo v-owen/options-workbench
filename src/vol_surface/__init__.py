@@ -4,7 +4,12 @@ Public API re-exported from :mod:`vol_surface.core` and
 :mod:`vol_surface.live_futu`.
 """
 
+import argparse
+
 from .core import (
+    X_CHOICES,
+    Y_CHOICES,
+    Z_CHOICES,
     axis_label,
     bsm_greeks,
     bsm_price,
@@ -15,6 +20,7 @@ from .core import (
     ql_heston_price,
 )
 from .live_futu import FutuLive, build_vol_surface_futu
+from .service import build_surface
 
 __all__ = [
     "bsm_price",
@@ -22,17 +28,17 @@ __all__ = [
     "bsm_greeks",
     "build_vol_surface",
     "build_vol_surface_futu",
+    "build_surface",
     "plot_vol_surface",
     "ql_black_scholes",
     "ql_heston_price",
     "FutuLive",
+    "main",
 ]
 
 
 def main(argv=None) -> None:
     """CLI entry point: build and plot an implied-vol surface."""
-    import argparse
-
     p = argparse.ArgumentParser(description="Build and plot an implied volatility surface")
     p.add_argument("ticker", nargs="?", default="SPY", help="underlying ticker (default: SPY)")
     p.add_argument(
@@ -63,55 +69,45 @@ def main(argv=None) -> None:
     p.add_argument(
         "--x",
         default="moneyness",
-        choices=["moneyness", "K", "days", "T"],
+        choices=X_CHOICES,
         help="field on the X axis (default moneyness)",
     )
     p.add_argument(
         "--y",
         default="days",
-        choices=["days", "T", "moneyness", "K"],
+        choices=Y_CHOICES,
         help="field on the Y axis (default days)",
     )
     p.add_argument(
         "--z",
         default="iv",
-        choices=["iv", "futu_iv", "futu_delta", "mid", "open_interest", "volume"],
+        choices=Z_CHOICES,
         help="field on the Z axis / colour (default iv)",
     )
     p.add_argument("--host", default="127.0.0.1", help="Futu OpenD host (tunnel endpoint)")
     p.add_argument("--port", type=int, default=11111, help="Futu OpenD port")
     args = p.parse_args(argv)
 
-    if args.source == "futu":
-        df, S0, r, q = build_vol_surface_futu(
-            args.ticker,
-            option_type=args.type,
-            max_expiries=args.max_expiries,
-            max_tenor_days=args.max_days,
-            min_oi=args.min_oi,
-            min_volume=args.min_volume,
-            use=args.use,
-            max_spread=args.max_spread or None,
-            host=args.host,
-            port=args.port,
-        )
-        tag = "futu live"
-    else:
-        df, S0, r, q = build_vol_surface(
-            args.ticker,
-            option_type=args.type,
-            max_expiries=args.max_expiries,
-            max_tenor_days=args.max_days,
-            min_oi=args.min_oi,
-            min_volume=args.min_volume,
-            use=args.use if args.use != "auto" else "mid",
-        )
-        tag = "yfinance"
+    result = build_surface(
+        args.ticker,
+        source=args.source,
+        option_type=args.type,
+        max_expiries=args.max_expiries,
+        max_days=args.max_days,
+        min_oi=args.min_oi,
+        min_volume=args.min_volume,
+        use=args.use,
+        max_spread=args.max_spread or None,
+        host=args.host,
+        port=args.port,
+    )
+    df = result.df
+    label = result.label(args.ticker)
 
-    name = df.attrs.get("name")
-    label = f"{args.ticker} · {name} [{tag}]" if name else f"{args.ticker} [{tag}]"
-
-    print(f"{label}: spot={S0:.2f}  r={r:.4f}  q={q:.4f}  options={len(df)}")
+    print(
+        f"{label}: spot={result.spot:.2f}  r={result.rate:.4f}  "
+        f"q={result.dividend_yield:.4f}  options={len(df)}"
+    )
     cols = ["expiry", "K", "moneyness", "bid", "ask", "mid", "iv"]
     if "futu_iv" in df.columns:
         cols.append("futu_iv")
@@ -119,7 +115,7 @@ def main(argv=None) -> None:
 
     fig = plot_vol_surface(
         df,
-        S0,
+        result.spot,
         x=args.x,
         y=args.y,
         z=args.z,
