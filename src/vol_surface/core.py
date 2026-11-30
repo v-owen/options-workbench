@@ -28,8 +28,12 @@ __all__ = [
     "bsm_greeks",
     "build_vol_surface",
     "plot_vol_surface",
+    "axis_label",
     "ql_black_scholes",
     "ql_heston_price",
+    "X_CHOICES",
+    "Y_CHOICES",
+    "Z_CHOICES",
 ]
 
 
@@ -198,6 +202,8 @@ def build_vol_surface(
 
     Returns ``(df, S0, r, q)`` where ``df`` has one row per usable option:
     expiry, days, T, K, bid, ask, mid, open_interest, volume, moneyness, iv.
+    The underlying's display name (when yfinance has one) is on
+    ``df.attrs["name"]``, so the return signature stays unchanged.
     """
     import yfinance as yf
 
@@ -206,6 +212,17 @@ def build_vol_surface(
     if hist.empty:
         raise ValueError(f"No price data for ticker {ticker!r}")
     S0 = float(hist["Close"].iloc[-1])
+
+    # Company name for the chart title. yfinance only exposes this through
+    # `.info`, which is an extra (occasionally flaky) request, so a failure here
+    # must never take down the whole build.
+    try:
+        info = t.info or {}
+        # longName is the untruncated one ("SPDR S&P 500 ETF Trust");
+        # shortName is capped at ~30 chars by Yahoo.
+        stock_name = info.get("longName") or info.get("shortName")
+    except Exception:
+        stock_name = None
 
     if r is None:
         r = _default_rate()
@@ -279,33 +296,102 @@ def build_vol_surface(
         option_type, df["mid"].to_numpy(), S0, df["K"].to_numpy(), df["T"].to_numpy(), r, q
     )
     df = df[df["iv"].notna() & (df["iv"] > 0)].reset_index(drop=True)
+    df.attrs["name"] = stock_name
     return df, S0, r, q
+
+
+# What can go on each axis, as ``(axis title, short title)``.
+#
+# An option chain only has two genuinely independent dimensions — strike and
+# tenor — so the X/Y lists below are two *representations* of the same pair.
+# ``_AXIS_FAMILY`` encodes that: picking both fields of one family (K and
+# moneyness, or days and T) would make the interpolation grid singular, because
+# the second column is just an affine transform of the first.
+_AXIS_LABELS: dict[str, tuple[str, str]] = {
+    "moneyness": ("Moneyness (K/S)", "K/S"),
+    "K": ("Strike", "K"),
+    "days": ("Days to expiry", "days"),
+    "T": ("Tenor (years)", "T"),
+    "iv": ("Implied vol", "IV"),
+    "futu_iv": ("Futu IV", "IV"),
+    "futu_delta": ("Futu delta", "Delta"),
+    "mid": ("Option mid", "mid"),
+    "open_interest": ("Open interest", "OI"),
+    "volume": ("Volume", "Vol"),
+}
+
+_AXIS_TICKFORMAT = {"iv": ".0%", "futu_iv": ".0%", "futu_delta": ".2f"}
+
+_AXIS_FAMILY = {"days": "tenor", "T": "tenor", "moneyness": "strike", "K": "strike"}
+
+X_CHOICES = ("moneyness", "K", "days", "T", "mid", "open_interest", "volume")
+Y_CHOICES = ("days", "T", "moneyness", "K", "mid", "open_interest", "volume")
+Z_CHOICES = ("iv", "futu_iv", "futu_delta", "mid", "open_interest", "volume")
+
+
+def axis_label(field: str) -> str:
+    """Human-readable title for an axis field (falls back to the raw name)."""
+    return _AXIS_LABELS.get(field, (field, field))[0]
 
 
 def plot_vol_surface(
     df: pd.DataFrame,
     S0: float,
+    x: str = "moneyness",
     y: str = "days",
+    z: str = "iv",
     grid_size: tuple[int, int] = (48, 48),
     method: str = "cubic",
     colorscale: str = "Turbo",
     show_points: bool = True,
     title: str | None = None,
 ):
-    """Interactive 3D implied-vol surface (plotly). ``y`` is 'days' or 'T'."""
+    """Interactive 3D surface (plotly) over any two independent fields.
+
+    ``x``/``y`` name the columns on the base plane and ``z`` the height, so you
+    can view strike instead of moneyness, years instead of days, or the broker's
+    own IV/delta in place of ours.
+    """
     import plotly.graph_objects as go
 
-    x = df["moneyness"].to_numpy()
-    yv = df["days"].to_numpy() if y == "days" else df["T"].to_numpy()
-    z = df["iv"].to_numpy()
+    for name, col in (("x", x), ("y", y), ("z", z)):
+        if col not in df.columns:
+            raise ValueError(
+                f"axis {name}={col!r} is not in this dataset. "
+                f"Available columns: {', '.join(sorted(df.columns))}"
+            )
+    if x == y:
+        raise ValueError("x and y must be two different fields")
+    fam_x, fam_y = _AXIS_FAMILY.get(x), _AXIS_FAMILY.get(y)
+    if fam_x is not None and fam_x == fam_y:
+        raise ValueError(
+            f"{x!r} and {y!r} describe the same dimension "
+            f"({fam_x}), so the surface grid would be degenerate. "
+            "Pick one strike field (moneyness/K) and one tenor field (days/T)."
+        )
 
-    m = np.isfinite(x) & np.isfinite(yv) & np.isfinite(z)
-    x, yv, z = x[m], yv[m], z[m]
+    xv = df[x].to_numpy(dtype=float)
+    yv = df[y].to_numpy(dtype=float)
+    zv = df[z].to_numpy(dtype=float)
 
-    gx = np.linspace(x.min(), x.max(), grid_size[0])
+    m = np.isfinite(xv) & np.isfinite(yv) & np.isfinite(zv)
+    xv, yv, zv = xv[m], yv[m], zv[m]
+
+    if xv.size < 4:
+        raise ValueError(f"only {xv.size} usable points to build a {x} x {y} surface")
+    if np.unique(xv).size < 2 or np.unique(yv).size < 2:
+        raise ValueError(
+            f"need at least 2 distinct {x} values and 2 distinct {y} values to interpolate"
+        )
+
+    gx = np.linspace(xv.min(), xv.max(), grid_size[0])
     gy = np.linspace(yv.min(), yv.max(), grid_size[1])
     gx_grid, gy_grid = np.meshgrid(gx, gy)
-    gz = griddata((x, yv), z, (gx_grid, gy_grid), method=method)
+    gz = griddata((xv, yv), zv, (gx_grid, gy_grid), method=method)
+
+    z_title, z_short = _AXIS_LABELS.get(z, (z, z))
+    x_title, _ = _AXIS_LABELS.get(x, (x, x))
+    y_title, _ = _AXIS_LABELS.get(y, (y, y))
 
     fig = go.Figure()
     fig.add_trace(
@@ -316,8 +402,8 @@ def plot_vol_surface(
             colorscale=colorscale,
             opacity=0.97,
             colorbar=dict(
-                title=dict(text="IV", font=dict(size=11)),
-                tickformat=".0%",
+                title=dict(text=z_short, font=dict(size=11)),
+                tickformat=_AXIS_TICKFORMAT.get(z, ""),
                 thickness=14,
                 len=0.8,
                 outlinewidth=0,
@@ -341,23 +427,22 @@ def plot_vol_surface(
     if show_points:
         fig.add_trace(
             go.Scatter3d(
-                x=x,
+                x=xv,
                 y=yv,
-                z=z,
+                z=zv,
                 mode="markers",
                 marker=dict(size=1.7, color="rgba(224,231,240,0.40)"),
                 name="observed",
             )
         )
 
-    y_title = "Days to expiry" if y == "days" else "Tenor (years)"
     fig.update_layout(
-        title=title or f"Implied volatility surface (spot {S0:.2f})",
+        title=title or f"{z_title} surface (spot {S0:.2f})",
         scene=dict(
-            xaxis_title="Moneyness (K/S)",
+            xaxis_title=x_title,
             yaxis_title=y_title,
-            zaxis_title="Implied vol",
-            zaxis=dict(tickformat=".0%"),
+            zaxis_title=z_title,
+            zaxis=dict(tickformat=_AXIS_TICKFORMAT.get(z)),
         ),
         margin=dict(l=0, r=0, t=40, b=0),
     )
