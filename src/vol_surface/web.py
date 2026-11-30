@@ -18,11 +18,13 @@ Design notes:
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -31,15 +33,15 @@ from .core import (
     Y_CHOICES,
     Z_CHOICES,
     axis_label,
-    build_vol_surface,
     plot_vol_surface,
 )
-from .live_futu import build_vol_surface_futu
+from .service import build_surface
 
 __all__ = ["app", "run"]
 
 STATIC_DIR = Path(__file__).parent / "static"
 CACHE_TTL = 90.0
+CACHE_MAX = 32
 
 app = FastAPI(title="vol-surface", docs_url="/api/docs")
 
@@ -49,77 +51,101 @@ _cache: dict[tuple, tuple[float, dict]] = {}
 _cache_lock = threading.Lock()
 
 
+@dataclass(frozen=True, slots=True)
+class SurfaceRequest:
+    """Normalised inputs for one surface build (also the cache-key source)."""
+
+    ticker: str
+    source: str
+    option_type: str
+    max_expiries: int | None
+    max_days: int | None
+    min_oi: float
+    min_volume: float
+    use: str
+    max_spread: float | None
+
+    def cache_key(self, x: str, y: str, z: str) -> tuple:
+        return (
+            self.ticker,
+            self.source,
+            self.option_type,
+            self.max_expiries,
+            self.max_days,
+            self.min_oi,
+            self.min_volume,
+            self.use,
+            self.max_spread,
+            x,
+            y,
+            z,
+        )
+
+
 def _cache_get(key: tuple) -> dict | None:
     with _cache_lock:
         hit = _cache.get(key)
-        if hit and (time.time() - hit[0]) < CACHE_TTL:
+        if hit is None:
+            return None
+        if (time.time() - hit[0]) < CACHE_TTL:
             return hit[1]
-        if hit:
-            _cache.pop(key, None)
+        _cache.pop(key, None)
     return None
 
 
 def _cache_put(key: tuple, payload: dict) -> None:
     with _cache_lock:
+        if len(_cache) >= CACHE_MAX:
+            oldest = min(_cache, key=lambda k: _cache[k][0])
+            _cache.pop(oldest, None)
         _cache[key] = (time.time(), payload)
 
 
 def _round(value, ndigits: int = 6):
+    """JSON-safe number: non-finite values become ``None``."""
     try:
         out = float(value)
     except (TypeError, ValueError):
         return None
-    if out != out:  # NaN
+    if not math.isfinite(out):
         return None
     return round(out, ndigits)
 
 
-def _build(
-    ticker: str,
-    source: str,
-    option_type: str,
-    max_expiries: int | None,
-    max_days: int | None,
-    min_oi: float,
-    min_volume: float,
-    use: str,
-    max_spread: float | None,
-    x: str,
-    y: str,
-    z: str,
-) -> dict:
-    if source == "futu":
-        df, S0, r, q = build_vol_surface_futu(
-            ticker,
-            option_type=option_type,
-            max_expiries=max_expiries,
-            max_tenor_days=max_days,
-            min_oi=min_oi,
-            min_volume=min_volume,
-            use=use,
-            max_spread=max_spread,
-        )
-        tag = "futu live"
-    else:
-        df, S0, r, q = build_vol_surface(
-            ticker,
-            option_type=option_type,
-            max_expiries=max_expiries,
-            max_tenor_days=max_days,
-            min_oi=min_oi,
-            min_volume=min_volume,
-            use="mid" if use == "auto" else use,
-        )
-        tag = "yfinance"
+def _table_rows(df, columns: list[str]) -> list[dict]:
+    rows = []
+    for record in df[columns].to_dict("records"):
+        row = {}
+        for col in columns:
+            value = record[col]
+            if col == "expiry":
+                row[col] = str(value)
+            elif col == "days":
+                row[col] = int(value)
+            else:
+                row[col] = _round(value, 4)
+        rows.append(row)
+    return rows
 
-    # Both builders stash the broker's company name on df.attrs. Fall back to the
-    # bare ticker when the lookup failed (offline, odd symbol, flaky .info).
-    name = df.attrs.get("name")
-    label = f"{ticker} · {name} [{tag}]" if name else f"{ticker} [{tag}]"
+
+def _build(request: SurfaceRequest, x: str, y: str, z: str) -> dict:
+    result = build_surface(
+        request.ticker,
+        source=request.source,
+        option_type=request.option_type,
+        max_expiries=request.max_expiries,
+        max_days=request.max_days,
+        min_oi=request.min_oi,
+        min_volume=request.min_volume,
+        use=request.use,
+        max_spread=request.max_spread,
+    )
+    df = result.df
+    label = result.label(request.ticker)
 
     fig = plot_vol_surface(
         df,
-        S0,
+        result.spot,
         x=x,
         y=y,
         z=z,
@@ -129,27 +155,23 @@ def _build(
     columns = ["expiry", "days", "K", "moneyness", "bid", "ask", "mid", "iv"]
     if "futu_iv" in df.columns:
         columns.append("futu_iv")
-    table = [
-        {c: (_round(row[c], 4) if c not in ("expiry", "days") else row[c]) for c in columns}
-        for _, row in df[columns].iterrows()
-    ]
 
     return {
         "label": label,
-        "ticker": ticker,
-        "name": name,
-        "source": source,
+        "ticker": request.ticker,
+        "name": result.name,
+        "source": request.source,
         "axes": {"x": x, "y": y, "z": z},
-        "spot": _round(S0, 4),
-        "r": _round(r, 6),
-        "q": _round(q, 6),
+        "spot": _round(result.spot, 4),
+        "r": _round(result.rate, 6),
+        "q": _round(result.dividend_yield, 6),
         "count": int(len(df)),
         "expiries": int(df["expiry"].nunique()),
         "iv_min": _round(df["iv"].min(), 4),
         "iv_median": _round(df["iv"].median(), 4),
         "iv_max": _round(df["iv"].max(), 4),
         "figure": json.loads(fig.to_json()),
-        "table": table,
+        "table": _table_rows(df, columns),
         "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
 
@@ -158,7 +180,7 @@ def _build(
 def api_surface(
     ticker: str = Query(..., min_length=1, max_length=24),
     source: str = Query("yfinance", pattern="^(yfinance|futu)$"),
-    type: str = Query("call", pattern="^(call|put)$"),
+    option_type: str = Query("call", alias="type", pattern="^(call|put)$"),
     max_expiries: int | None = Query(None, ge=1, le=40),
     max_days: int | None = Query(None, ge=1, le=3650),
     min_oi: float = Query(0, ge=0),
@@ -174,20 +196,19 @@ def api_surface(
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker is required")
 
-    key = (
-        ticker.upper(),
-        source,
-        type,
-        max_expiries,
-        max_days,
-        min_oi,
-        min_volume,
-        use,
-        max_spread,
-        x,
-        y,
-        z,
+    request = SurfaceRequest(
+        ticker=ticker,
+        source=source,
+        option_type=option_type,
+        max_expiries=max_expiries,
+        max_days=max_days,
+        min_oi=min_oi,
+        min_volume=min_volume,
+        use=use,
+        max_spread=max_spread,
     )
+    key = request.cache_key(x, y, z)
+
     if not refresh:
         cached = _cache_get(key)
         if cached is not None:
@@ -200,20 +221,7 @@ def api_surface(
                 cached = _cache_get(key)
                 if cached is not None:
                     return JSONResponse({**cached, "cached": True})
-            payload = _build(
-                ticker,
-                source,
-                type,
-                max_expiries,
-                max_days,
-                min_oi,
-                min_volume,
-                use,
-                max_spread,
-                x,
-                y,
-                z,
-            )
+            payload = _build(request, x, y, z)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ImportError as exc:
@@ -244,26 +252,37 @@ def api_sources():
 
 
 _futu_probe: tuple[float, bool, str] | None = None
+_futu_probe_lock = threading.Lock()
 
 
-def _futu_status() -> tuple[bool, str]:
-    global _futu_probe
-    if _futu_probe and (time.time() - _futu_probe[0]) < 30:
-        return _futu_probe[1], _futu_probe[2]
+def _probe_futu() -> tuple[bool, str]:
     try:
         from .live_futu import FutuLive
 
         with FutuLive(connect_timeout=3) as live:
-            ret, data = live.ctx.get_global_state()
-        if ret != 0:
-            result = (False, f"OpenD not ready: {data}")
-        elif not data.get("qot_logined"):
-            result = (False, "OpenD is running but not logged in")
-        else:
-            result = (True, "live HK quotes via OpenD")
+            state = live.global_state()
+        if not state.get("qot_logined"):
+            return False, "OpenD is running but not logged in"
+        return True, "live HK quotes via OpenD"
+    except RuntimeError as exc:
+        return False, f"OpenD not ready: {exc}"
     except Exception as exc:
-        result = (False, f"OpenD unreachable ({exc.__class__.__name__}) — run ./scripts/futu_tunnel.sh open")
-    _futu_probe = (time.time(), result[0], result[1])
+        return False, (
+            f"OpenD unreachable ({exc.__class__.__name__}) — "
+            "run ./scripts/futu_tunnel.sh open"
+        )
+
+
+def _futu_status() -> tuple[bool, str]:
+    global _futu_probe
+    with _futu_probe_lock:
+        cached = _futu_probe
+    if cached and (time.time() - cached[0]) < 30:
+        return cached[1], cached[2]
+
+    result = _probe_futu()
+    with _futu_probe_lock:
+        _futu_probe = (time.time(), *result)
     return result
 
 
@@ -279,7 +298,6 @@ def plotly_js():
     Guarantees the browser renderer matches the schema the server emitted, and
     keeps the UI working with no internet access.
     """
-    from fastapi import Response
     from plotly.offline import get_plotlyjs
 
     return Response(get_plotlyjs(), media_type="application/javascript")
