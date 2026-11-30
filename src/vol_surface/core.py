@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -27,6 +28,7 @@ __all__ = [
     "implied_vol",
     "bsm_greeks",
     "build_vol_surface",
+    "finalize_surface",
     "plot_vol_surface",
     "axis_label",
     "ql_black_scholes",
@@ -50,6 +52,30 @@ def _is_call(flag) -> np.ndarray | np.bool_:
     return arr.astype(float) > 0
 
 
+def _as_float(value, default: float = 0.0) -> float:
+    """Best-effort float conversion; missing, NaN and inf become ``default``."""
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return default
+    return out if np.isfinite(out) else default
+
+
+def _floats(*values) -> tuple[np.ndarray, ...]:
+    return tuple(np.asarray(v, dtype=float) for v in values)
+
+
+def _bsm_terms(S, K, T, r, q, sigma):
+    """Intermediate Black-Scholes quantities shared by price and Greeks."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sqrt_t = np.sqrt(T)
+        d1 = (np.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / (sigma * sqrt_t)
+        d2 = d1 - sigma * sqrt_t
+        e_qt = np.exp(-q * T)
+        e_rt = np.exp(-r * T)
+    return d1, d2, sqrt_t, e_qt, e_rt
+
+
 def bsm_price(flag, S, K, T, r, q, sigma) -> np.ndarray | float:
     """Black-Scholes-Merton price (vectorized).
 
@@ -57,25 +83,17 @@ def bsm_price(flag, S, K, T, r, q, sigma) -> np.ndarray | float:
     ``S`` spot, ``K`` strike, ``T`` time-to-expiry (years), ``r`` risk-free rate,
     ``q`` continuous dividend yield, ``sigma`` volatility (decimal, e.g. 0.20).
     """
-    S = np.asarray(S, dtype=float)
-    K = np.asarray(K, dtype=float)
-    T = np.asarray(T, dtype=float)
-    r = np.asarray(r, dtype=float)
-    q = np.asarray(q, dtype=float)
-    sigma = np.asarray(sigma, dtype=float)
+    S, K, T, r, q, sigma = _floats(S, K, T, r, q, sigma)
     is_call = _is_call(flag)
 
-    with np.errstate(divide="ignore", invalid="ignore"):
-        sqrt_t = np.sqrt(T)
-        d1 = (np.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / (sigma * sqrt_t)
-        d2 = d1 - sigma * sqrt_t
-        nd1 = norm.cdf(d1)
-        nd2 = norm.cdf(d2)
-        n_nd1 = norm.cdf(-d1)
-        n_nd2 = norm.cdf(-d2)
+    d1, d2, _, e_qt, e_rt = _bsm_terms(S, K, T, r, q, sigma)
+    nd1 = norm.cdf(d1)
+    nd2 = norm.cdf(d2)
+    n_nd1 = norm.cdf(-d1)
+    n_nd2 = norm.cdf(-d2)
 
-    call = S * np.exp(-q * T) * nd1 - K * np.exp(-r * T) * nd2
-    put = K * np.exp(-r * T) * n_nd2 - S * np.exp(-q * T) * n_nd1
+    call = S * e_qt * nd1 - K * e_rt * nd2
+    put = K * e_rt * n_nd2 - S * e_qt * n_nd1
     return np.where(is_call, call, put)
 
 
@@ -85,12 +103,7 @@ def implied_vol(flag, price, S, K, T, r, q, lo=1e-8, hi=5.0, iters=80) -> np.nda
     Robust for full surfaces: out-of-bounds / below-intrinsic prices resolve to
     ``nan`` rather than raising, so a whole chain can be inverted in one call.
     """
-    S = np.asarray(S, dtype=float)
-    K = np.asarray(K, dtype=float)
-    T = np.asarray(T, dtype=float)
-    r = np.asarray(r, dtype=float)
-    q = np.asarray(q, dtype=float)
-    price = np.asarray(price, dtype=float)
+    S, K, T, r, q, price = _floats(S, K, T, r, q, price)
     is_call = _is_call(flag)
 
     F = S * np.exp((r - q) * T)
@@ -116,26 +129,15 @@ def bsm_greeks(flag, S, K, T, r, q, sigma) -> dict[str, np.ndarray]:
     Returns a dict of arrays: delta, gamma, vega (per 1 vol point), theta (per
     year, then per day), rho (per 1% rate move).
     """
-    S = np.asarray(S, dtype=float)
-    K = np.asarray(K, dtype=float)
-    T = np.asarray(T, dtype=float)
-    r = np.asarray(r, dtype=float)
-    q = np.asarray(q, dtype=float)
-    sigma = np.asarray(sigma, dtype=float)
+    S, K, T, r, q, sigma = _floats(S, K, T, r, q, sigma)
     is_call = _is_call(flag)
 
-    with np.errstate(divide="ignore", invalid="ignore"):
-        sqrt_t = np.sqrt(T)
-        d1 = (np.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / (sigma * sqrt_t)
-        d2 = d1 - sigma * sqrt_t
-        pdf_d1 = norm.pdf(d1)
-        nd1 = norm.cdf(d1)
-        n_nd1 = norm.cdf(-d1)
-        nd2 = norm.cdf(d2)
-        n_nd2 = norm.cdf(-d2)
-
-    e_qt = np.exp(-q * T)
-    e_rt = np.exp(-r * T)
+    d1, d2, sqrt_t, e_qt, e_rt = _bsm_terms(S, K, T, r, q, sigma)
+    pdf_d1 = norm.pdf(d1)
+    nd1 = norm.cdf(d1)
+    n_nd1 = norm.cdf(-d1)
+    nd2 = norm.cdf(d2)
+    n_nd2 = norm.cdf(-d2)
 
     delta = np.where(is_call, e_qt * nd1, -e_qt * n_nd1)
     gamma = e_qt * pdf_d1 / (S * sigma * sqrt_t)
@@ -186,6 +188,37 @@ def _default_dividend_yield(t, S0: float) -> float:
     return 0.0
 
 
+def finalize_surface(
+    rows: list[dict] | pd.DataFrame,
+    S0: float,
+    r: float,
+    q: float,
+    flag: str,
+    name: str | None = None,
+    *,
+    empty_error: str,
+    no_iv_error: str,
+) -> pd.DataFrame:
+    """Add moneyness/IV to raw rows and drop contracts with unusable quotes.
+
+    Shared by the yfinance and Futu builders so both sources return an
+    identically shaped frame.
+    """
+    df = rows.copy() if isinstance(rows, pd.DataFrame) else pd.DataFrame(rows)
+    if df.empty:
+        raise ValueError(empty_error)
+
+    df["moneyness"] = df["K"] / S0
+    df["iv"] = implied_vol(
+        flag, df["mid"].to_numpy(), S0, df["K"].to_numpy(), df["T"].to_numpy(), r, q
+    )
+    df = df[np.isfinite(df["iv"]) & (df["iv"] > 0)].reset_index(drop=True)
+    if df.empty:
+        raise ValueError(no_iv_error)
+    df.attrs["name"] = name
+    return df
+
+
 def build_vol_surface(
     ticker: str,
     r: float | None = None,
@@ -229,12 +262,13 @@ def build_vol_surface(
     if q is None:
         q = _default_dividend_yield(t, S0)
 
+    flag = "c" if option_type.lower().startswith("c") else "p"
     expiries = list(t.options)
     if max_expiries:
         expiries = expiries[:max_expiries]
 
     now = datetime.now()
-    rows: list[dict] = []
+    frames: list[pd.DataFrame] = []
     for exp in expiries:
         try:
             exp_dt = datetime.strptime(exp, "%Y-%m-%d")
@@ -251,52 +285,64 @@ def build_vol_surface(
             chain = t.option_chain(exp)
         except Exception:
             continue
-        frame = chain.calls if option_type.startswith("c") else chain.puts
+        frame = chain.calls if flag == "c" else chain.puts
         if frame is None or frame.empty:
             continue
-        frame = frame.reset_index(drop=True)
 
-        for _, row in frame.iterrows():
-            bid = float(row["bid"])
-            ask = float(row["ask"])
-            last = float(row["lastPrice"])
-            oi = float(row["openInterest"] or 0.0)
-            vol = float(row["volume"] or 0.0)
-            if oi < min_oi or vol < min_volume:
-                continue
-            if use == "last":
-                price = last
-            elif bid > 0 and ask > 0:
-                price = 0.5 * (bid + ask)
-            else:
-                price = last  # fall back to last trade when no live quote (after-hours)
-            if price <= 0:
-                continue
-            rows.append(
-                dict(
-                    expiry=exp,
-                    days=days,
-                    T=T,
-                    K=float(row["strike"]),
-                    bid=bid,
-                    ask=ask,
-                    mid=price,
-                    open_interest=oi,
-                    volume=vol,
-                )
+        # Coerce once per chain instead of per row; missing/NaN quotes become 0
+        # so they fail the filters below rather than leaking into the surface.
+        strike = pd.to_numeric(frame["strike"], errors="coerce")
+        bid = pd.to_numeric(frame["bid"], errors="coerce").fillna(0.0)
+        ask = pd.to_numeric(frame["ask"], errors="coerce").fillna(0.0)
+        last = pd.to_numeric(frame["lastPrice"], errors="coerce")
+        oi = pd.to_numeric(frame["openInterest"], errors="coerce").fillna(0.0)
+        vol = pd.to_numeric(frame["volume"], errors="coerce").fillna(0.0)
+
+        if use == "last":
+            price = last
+        else:
+            # Mid when both sides are quoted, otherwise fall back to last trade
+            # (after-hours chains often have no live quote).
+            two_sided = (bid > 0) & (ask > 0)
+            price = (0.5 * (bid + ask)).where(two_sided, last)
+
+        keep = (
+            strike.gt(0)
+            & price.gt(0)
+            & oi.ge(min_oi)
+            & vol.ge(min_volume)
+        )
+        if not keep.any():
+            continue
+
+        frames.append(
+            pd.DataFrame(
+                {
+                    "expiry": exp,
+                    "days": days,
+                    "T": T,
+                    "K": strike[keep].to_numpy(),
+                    "bid": bid[keep].to_numpy(),
+                    "ask": ask[keep].to_numpy(),
+                    "mid": price[keep].to_numpy(),
+                    "open_interest": oi[keep].to_numpy(),
+                    "volume": vol[keep].to_numpy(),
+                }
             )
+        )
         time.sleep(delay)  # be gentle with Yahoo's rate limits
 
-    df = pd.DataFrame(rows)
-    if df.empty:
-        raise ValueError("No usable options found (try lowering min_oi/min_volume)")
-
-    df["moneyness"] = df["K"] / S0
-    df["iv"] = implied_vol(
-        option_type, df["mid"].to_numpy(), S0, df["K"].to_numpy(), df["T"].to_numpy(), r, q
+    df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    df = finalize_surface(
+        df,
+        S0,
+        r,
+        q,
+        flag,
+        name=stock_name,
+        empty_error="No usable options found (try lowering min_oi/min_volume)",
+        no_iv_error="No options had a usable implied vol (quotes may be stale)",
     )
-    df = df[df["iv"].notna() & (df["iv"] > 0)].reset_index(drop=True)
-    df.attrs["name"] = stock_name
     return df, S0, r, q
 
 
@@ -334,6 +380,10 @@ def axis_label(field: str) -> str:
     return _AXIS_LABELS.get(field, (field, field))[0]
 
 
+def _axis_short(field: str) -> str:
+    return _AXIS_LABELS.get(field, (field, field))[1]
+
+
 def plot_vol_surface(
     df: pd.DataFrame,
     S0: float,
@@ -369,6 +419,13 @@ def plot_vol_surface(
             f"({fam_x}), so the surface grid would be degenerate. "
             "Pick one strike field (moneyness/K) and one tenor field (days/T)."
         )
+    if method not in ("linear", "nearest", "cubic"):
+        raise ValueError(
+            f"method must be 'linear', 'nearest' or 'cubic', got {method!r}"
+        )
+    gx_n, gy_n = grid_size
+    if gx_n < 2 or gy_n < 2:
+        raise ValueError("grid_size needs at least 2 points on each axis")
 
     xv = df[x].to_numpy(dtype=float)
     yv = df[y].to_numpy(dtype=float)
@@ -384,14 +441,15 @@ def plot_vol_surface(
             f"need at least 2 distinct {x} values and 2 distinct {y} values to interpolate"
         )
 
-    gx = np.linspace(xv.min(), xv.max(), grid_size[0])
-    gy = np.linspace(yv.min(), yv.max(), grid_size[1])
+    gx = np.linspace(xv.min(), xv.max(), gx_n)
+    gy = np.linspace(yv.min(), yv.max(), gy_n)
     gx_grid, gy_grid = np.meshgrid(gx, gy)
     gz = griddata((xv, yv), zv, (gx_grid, gy_grid), method=method)
 
-    z_title, z_short = _AXIS_LABELS.get(z, (z, z))
-    x_title, _ = _AXIS_LABELS.get(x, (x, x))
-    y_title, _ = _AXIS_LABELS.get(y, (y, y))
+    z_title = axis_label(z)
+    z_short = _axis_short(z)
+    x_title = axis_label(x)
+    y_title = axis_label(y)
 
     fig = go.Figure()
     fig.add_trace(
@@ -452,29 +510,49 @@ def plot_vol_surface(
 # --------------------------------------------------------------------------- #
 # QuantLib (institutional-grade engines)
 # --------------------------------------------------------------------------- #
-def ql_black_scholes(flag, S, K, T, r, q, sigma, price=None):
-    """QuantLib analytic Black-Scholes-Merton. Returns NPV, or IV if ``price`` given."""
+class _QLSetup(NamedTuple):
+    ql: Any
+    today: Any
+    day_count: Any
+    calendar: Any
+    payoff: Any
+    exercise: Any
+    spot: Any
+    rf: Any
+    div: Any
+
+
+def _ql_setup(flag, S, K, T, r, q) -> _QLSetup:
+    """QuantLib market objects shared by the BSM and Heston helpers (scalars)."""
     import QuantLib as ql
 
     today = ql.Date.todaysDate()
     ql.Settings.instance().evaluationDate = today
     day_count = ql.Actual365Fixed()
     calendar = ql.NullCalendar()
-    expiry = today + int(round(T * 365))
+    expiry = today + int(round(float(T) * 365))
 
-    is_call = str(flag).lower().startswith("c")
+    is_call = bool(_is_call(flag))
     payoff = ql.PlainVanillaPayoff(ql.Option.Call if is_call else ql.Option.Put, float(K))
     exercise = ql.EuropeanExercise(expiry)
 
     spot = ql.QuoteHandle(ql.SimpleQuote(float(S)))
     rf = ql.YieldTermStructureHandle(ql.FlatForward(today, float(r), day_count))
     div = ql.YieldTermStructureHandle(ql.FlatForward(today, float(q), day_count))
-    vol = ql.BlackVolTermStructureHandle(
-        ql.BlackConstantVol(today, calendar, float(sigma), day_count)
-    )
-    process = ql.BlackScholesMertonProcess(spot, div, rf, vol)
+    return _QLSetup(ql, today, day_count, calendar, payoff, exercise, spot, rf, div)
 
-    option = ql.VanillaOption(payoff, exercise)
+
+def ql_black_scholes(flag, S, K, T, r, q, sigma, price=None):
+    """QuantLib analytic Black-Scholes-Merton. Returns NPV, or IV if ``price`` given."""
+    setup = _ql_setup(flag, S, K, T, r, q)
+    ql = setup.ql
+
+    vol = ql.BlackVolTermStructureHandle(
+        ql.BlackConstantVol(setup.today, setup.calendar, float(sigma), setup.day_count)
+    )
+    process = ql.BlackScholesMertonProcess(setup.spot, setup.div, setup.rf, vol)
+
+    option = ql.VanillaOption(setup.payoff, setup.exercise)
     option.setPricingEngine(ql.AnalyticEuropeanEngine(process))
 
     if price is not None:
@@ -484,24 +562,21 @@ def ql_black_scholes(flag, S, K, T, r, q, sigma, price=None):
 
 def ql_heston_price(flag, S, K, T, r, q, v0, kappa, theta, sigma_v, rho):
     """QuantLib Heston stochastic-volatility price (analytic engine)."""
-    import QuantLib as ql
+    setup = _ql_setup(flag, S, K, T, r, q)
+    ql = setup.ql
 
-    today = ql.Date.todaysDate()
-    ql.Settings.instance().evaluationDate = today
-    day_count = ql.Actual365Fixed()
-    expiry = today + int(round(T * 365))
-
-    is_call = str(flag).lower().startswith("c")
-    payoff = ql.PlainVanillaPayoff(ql.Option.Call if is_call else ql.Option.Put, float(K))
-    exercise = ql.EuropeanExercise(expiry)
-
-    spot = ql.QuoteHandle(ql.SimpleQuote(float(S)))
-    rf = ql.YieldTermStructureHandle(ql.FlatForward(today, float(r), day_count))
-    div = ql.YieldTermStructureHandle(ql.FlatForward(today, float(q), day_count))
-
-    process = ql.HestonProcess(rf, div, spot, v0, kappa, theta, sigma_v, rho)
+    process = ql.HestonProcess(
+        setup.rf,
+        setup.div,
+        setup.spot,
+        float(v0),
+        float(kappa),
+        float(theta),
+        float(sigma_v),
+        float(rho),
+    )
     model = ql.HestonModel(process)
 
-    option = ql.VanillaOption(payoff, exercise)
+    option = ql.VanillaOption(setup.payoff, setup.exercise)
     option.setPricingEngine(ql.AnalyticHestonEngine(model))
     return option.NPV()
