@@ -191,6 +191,22 @@ class FutuLive:
                 return val
         raise RuntimeError(f"no usable price for {code} (market closed and no prev close?)")
 
+    def name(self, code: str) -> str | None:
+        """Broker's display name for an underlying (e.g. ``HK.00700`` -> TENCENT).
+
+        Cosmetic only: any failure returns ``None`` so the caller falls back to
+        showing the bare ticker instead of aborting the surface build.
+        """
+        market = code.split(".")[0]
+        try:
+            ret, data = self.ctx.get_stock_basicinfo(market, "STOCK", [code])
+        except Exception:
+            return None
+        if ret != 0 or data is None or data.empty or "name" not in data.columns:
+            return None
+        value = str(data.iloc[0]["name"]).strip()
+        return value or None
+
     def expiries(self, code: str) -> list[str]:
         """Future expiry dates (``YYYY-MM-DD``) for an underlying."""
         ret, data = self.ctx.get_option_expiration_date(code)
@@ -240,7 +256,8 @@ def build_vol_surface_futu(
     Mirrors :func:`vol_surface.core.build_vol_surface`: returns
     ``(df, S0, r, q)`` with one row per usable contract. Extra columns
     ``futu_iv`` and ``futu_delta`` carry the broker's own numbers so you can
-    cross-check our inversion against theirs.
+    cross-check our inversion against theirs. The underlying's display name
+    (e.g. ``TENCENT``) is on ``df.attrs["name"]``.
 
     ``use`` controls which price is inverted:
 
@@ -263,6 +280,7 @@ def build_vol_surface_futu(
 
     with FutuLive(host=host, port=port) as live:
         S0 = live.spot(code)
+        stock_name = live.name(code)
 
         expiries = live.expiries(code)
         if max_expiries:
@@ -382,4 +400,5 @@ def build_vol_surface_futu(
     df = df[df["iv"].notna() & (df["iv"] > 0)].reset_index(drop=True)
     if df.empty:
         raise ValueError("Every Futu quote failed the IV inversion; market likely closed")
+    df.attrs["name"] = stock_name
     return df, S0, r, q

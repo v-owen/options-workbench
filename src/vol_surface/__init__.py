@@ -5,6 +5,7 @@ Public API re-exported from :mod:`vol_surface.core` and
 """
 
 from .core import (
+    axis_label,
     bsm_greeks,
     bsm_price,
     build_vol_surface,
@@ -59,6 +60,24 @@ def main(argv=None) -> None:
     )
     p.add_argument("--out", default="vol_surface.html", help="output HTML path")
     p.add_argument("--no-show", action="store_true", help="do not open a browser tab")
+    p.add_argument(
+        "--x",
+        default="moneyness",
+        choices=["moneyness", "K", "days", "T"],
+        help="field on the X axis (default moneyness)",
+    )
+    p.add_argument(
+        "--y",
+        default="days",
+        choices=["days", "T", "moneyness", "K"],
+        help="field on the Y axis (default days)",
+    )
+    p.add_argument(
+        "--z",
+        default="iv",
+        choices=["iv", "futu_iv", "futu_delta", "mid", "open_interest", "volume"],
+        help="field on the Z axis / colour (default iv)",
+    )
     p.add_argument("--host", default="127.0.0.1", help="Futu OpenD host (tunnel endpoint)")
     p.add_argument("--port", type=int, default=11111, help="Futu OpenD port")
     args = p.parse_args(argv)
@@ -76,7 +95,7 @@ def main(argv=None) -> None:
             host=args.host,
             port=args.port,
         )
-        label = f"{args.ticker} [futu live]"
+        tag = "futu live"
     else:
         df, S0, r, q = build_vol_surface(
             args.ticker,
@@ -87,7 +106,10 @@ def main(argv=None) -> None:
             min_volume=args.min_volume,
             use=args.use if args.use != "auto" else "mid",
         )
-        label = f"{args.ticker} [yfinance]"
+        tag = "yfinance"
+
+    name = df.attrs.get("name")
+    label = f"{args.ticker} · {name} [{tag}]" if name else f"{args.ticker} [{tag}]"
 
     print(f"{label}: spot={S0:.2f}  r={r:.4f}  q={q:.4f}  options={len(df)}")
     cols = ["expiry", "K", "moneyness", "bid", "ask", "mid", "iv"]
@@ -95,7 +117,14 @@ def main(argv=None) -> None:
         cols.append("futu_iv")
     print(df[cols].head(12).to_string(index=False))
 
-    fig = plot_vol_surface(df, S0, title=f"{label} implied vol surface")
+    fig = plot_vol_surface(
+        df,
+        S0,
+        x=args.x,
+        y=args.y,
+        z=args.z,
+        title=f"{label} {axis_label(args.z).lower()} surface",
+    )
     fig.write_html(args.out)
     print(f"\nWrote {args.out}")
     if not args.no_show:
