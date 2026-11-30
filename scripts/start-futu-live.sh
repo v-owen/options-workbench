@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Start: build an IV surface from the LIVE Futu (Futubull) HK option feed.
 #
-# Needs Futu OpenD running and logged in on the host that holds the login.
-# This script opens the SSH tunnel for you, verifies OpenD answers, then builds
-# the surface.
+# Needs the optional Futu extra (`uv sync --extra futu`), Futu OpenD running
+# and logged in on the host that holds the login. This script opens the SSH
+# tunnel for you, verifies OpenD answers, then builds the surface.
 #
 # Usage: ./start-futu-live.sh [TICKER] [extra demo.py args...]
 #   ./start-futu-live.sh            # HK.00700 (Tencent)
@@ -41,7 +41,7 @@ try:
         print("OpenD is up but not logged in; complete the login in its GUI.", file=sys.stderr)
         raise SystemExit(1)
 except ImportError:
-    print("futu-api missing; run `uv sync` in the project root", file=sys.stderr)
+    print("futu-api missing; run `uv sync --extra futu` in the project root", file=sys.stderr)
     raise SystemExit(1)
 except SystemExit:
     raise

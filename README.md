@@ -15,8 +15,13 @@ and QuantLib are there for cross-checks. `plotly` draws the surface.
 ## Install
 
 ```bash
-uv sync
+uv sync                 # web UI + yfinance: no Futu account or OpenD needed
+uv sync --extra futu    # optional: add the live HK source via Futu OpenD
 ```
+
+The Futu SDK is an optional extra. A fresh clone can start the web UI and build
+`yfinance` surfaces without installing `futu-api`; the `futu` source then shows
+as unavailable in the UI.
 
 ## Tests
 
@@ -37,7 +42,7 @@ CLI:
 ```bash
 uv run python demo.py SPY                 # US, delayed
 uv run python demo.py AAPL --max-expiries 12
-uv run python demo.py 00700 --source futu # HK, live
+uv run --extra futu python demo.py 00700 --source futu # HK, live
 ```
 
 `0700`, `00700`, `0700.HK`, `HK.00700` all normalize to the right market code;
@@ -66,15 +71,17 @@ Or with Compose:
 docker compose up --build
 ```
 
-Open http://localhost:8000. The `yfinance` source works in the container as-is;
-the `futu` source needs the host's SSH tunnel and OpenD, so run that natively.
+Open http://localhost:8000. The image installs the base dependencies only, so
+the `yfinance` source works as-is; for the `futu` source use a native install
+with `uv sync --extra futu` plus the host's SSH tunnel and OpenD.
 
 ## Futu (live HK)
 
-OpenD has to be running and logged in on the machine with your Futu account.
-Point the tunnel at it from a local `.env`:
+Live HK data is optional. Install the extra once, then start OpenD on the
+machine with your Futu account and point the tunnel at it from a local `.env`:
 
 ```bash
+uv sync --extra futu
 cp .env.example .env   # set FUTU_USER and FUTU_HOST
 ./scripts/futu_tunnel.sh open
 ./scripts/start-futu-live.sh 00700
