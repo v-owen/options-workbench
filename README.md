@@ -18,6 +18,12 @@ and QuantLib are there for cross-checks. `plotly` draws the surface.
 uv sync
 ```
 
+## Tests
+
+```bash
+uv run pytest
+```
+
 ## Quick start
 
 Web UI:
@@ -129,9 +135,11 @@ overridden. The underlying's name is on `df.attrs["name"]`.
 ```
 src/vol_surface/core.py        BSM pricing, IV, Greeks, surface build + plot
 src/vol_surface/live_futu.py   live HK chains via OpenD
+src/vol_surface/service.py     shared yfinance/futu dispatch for CLI + web
 src/vol_surface/web.py         FastAPI backend
 src/vol_surface/static/        single-page UI
 src/vol_surface/__init__.py    public API + CLI entry point
+tests/                         pytest suite (pricing, Futu, web)
 demo.py                        thin CLI wrapper
 scripts/                       start scripts
 ```
