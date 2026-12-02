@@ -1,3 +1,5 @@
+import { initMarket, optionSnapshot, priceFor, quoteLine } from "/static/oems_market.js";
+
 const $ = (id) => document.getElementById(id);
 const statuses = {
   working: "Working",
@@ -86,6 +88,17 @@ export function initOems() {
   let action;
   let attemptedTicket;
   let loadCount = 0;
+  const market = initMarket(request);
+
+  function ticketContract() {
+    return {
+      market: $("orderMarket").value,
+      symbol: $("orderSymbol").value,
+      expiry: $("orderExpiry").value,
+      strike: $("orderStrike").value,
+      option_type: $("orderRight").value,
+    };
+  }
 
   function marketChanged() {
     $("orderSymbol").placeholder = $("orderMarket").value === "HK" ? "00700" : "SPY";
@@ -114,6 +127,7 @@ export function initOems() {
     quote.hidden = false;
     marketChanged();
     updateLimitControl();
+    market.setInstrument(contract.market, contract.symbol);
     $("orderSide").focus();
   }
 
@@ -121,6 +135,7 @@ export function initOems() {
     action = { kind, order };
     actionForm.reset();
     message(actionNotice, "");
+    $("actionQuote").hidden = true;
     $("orderActionTitle").textContent = actionLabels[kind];
     $("orderActionContract").textContent =
       `${order.market} · ${order.symbol} · ${contractText(order)}${kind === "cancel" ? ` · ${order.remaining_quantity} remaining` : ""}`;
@@ -139,6 +154,7 @@ export function initOems() {
     $("actionPrice").required = hasPrice;
     $("actionPrice").value = order.limit_price ?? "";
     $("actionPriceLabel").textContent = amend ? "Limit premium per unit" : "Fill premium per unit";
+    $("actionMarketPrice").hidden = !fill;
     $("actionSubmit").textContent = amend ? "Save amendment" : actionLabels[kind];
     $("actionSubmit").disabled = false;
     dialog.showModal();
@@ -237,6 +253,7 @@ export function initOems() {
         await request(`${base}/executions`, "POST", {
           ...data, quantity: $("actionQty").valueAsNumber, price: $("actionPrice").value,
         });
+        market.invalidatePreview();
       } else if (kind === "amend") {
         await request(base, "PATCH", {
           ...data, quantity: $("actionQty").valueAsNumber, limit_price: $("actionPrice").value || null,
@@ -266,9 +283,54 @@ export function initOems() {
   });
   $("orderMarket").addEventListener("change", marketChanged);
   $("orderType").addEventListener("change", updateLimitControl);
+  $("fetchTicketQuote").addEventListener("click", async () => {
+    const fields = ["orderSymbol", "orderExpiry", "orderStrike"];
+    if (!fields.every((id) => $(id).reportValidity())) return;
+    const contract = ticketContract();
+    const button = $("fetchTicketQuote");
+    const quote = $("ticketQuote");
+    button.disabled = true;
+    quote.hidden = true;
+    try {
+      const snapshot = await optionSnapshot(request, contract);
+      if (JSON.stringify(contract) !== JSON.stringify(ticketContract())) return;
+      const { option } = snapshot;
+      const delta = option.delta?.toFixed(4) ?? "—";
+      quote.textContent = `${quoteLine(snapshot, option)} · Delta ${delta} · Multiplier ${option.multiplier ?? "—"}`;
+      quote.hidden = false;
+    } catch (error) {
+      if (JSON.stringify(contract) !== JSON.stringify(ticketContract())) return;
+      quote.textContent = error.message;
+      quote.hidden = false;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("actionMarketPrice").addEventListener("click", async () => {
+    const current = action;
+    const input = $("actionPrice");
+    const original = input.value;
+    const button = $("actionMarketPrice");
+    button.disabled = true;
+    try {
+      const snapshot = await optionSnapshot(request, current.order);
+      const { price, basis } = priceFor(snapshot.option, current.order.side);
+      if (action !== current || !dialog.open || input.value !== original) return;
+      if (price === null) throw new Error("The provider returned no usable price.");
+      input.value = Number(price.toFixed(6));
+      const summary = `Using ${basis} · ${quoteLine(snapshot, snapshot.option)}`;
+      $("actionQuote").textContent = summary;
+      $("actionQuote").hidden = false;
+    } catch (error) {
+      if (action === current && dialog.open) message(actionNotice, error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("actionPrice").addEventListener("input", () => { $("actionQuote").hidden = true; });
   for (const id of ["orderMarket", "orderSymbol", "orderExpiry", "orderStrike", "orderRight"]) {
     $(id).addEventListener("input", () => { $("ticketQuote").hidden = true; });
   }
   updateLimitControl();
-  return { reload, prefill };
+  return { reload: () => Promise.all([reload(), market.reloadLedger()]), prefill };
 }
