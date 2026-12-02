@@ -92,7 +92,30 @@ with `uv sync --extra futu` plus the host's SSH tunnel and OpenD.
 
 Market and limit orders stay working until manually filled, cancelled, or past
 the contract's expiry date. Prices are option premiums per unit in USD or HKD.
-The simulator leaves quotes as reference data and never sends orders to a broker.
+The simulator records orders and fills locally.
+
+### Market data and delta hedging
+
+- **Get option quote** on the ticket shows bid, ask, last, delta, and contract
+  size when available. **Use market snapshot price** in the Fill dialog uses
+  the ask for a buy, the bid for a sell, or the last price when the book is
+  unusable. The fill still needs confirmation and follows the order's limit.
+- **Market data and delta hedge** shows stock snapshots from delayed Yahoo
+  Finance for US names and the [Futu OpenD feed][futu-snapshot] for HK names.
+  **Watch** refreshes the stock snapshot every 30 seconds while this workspace
+  is visible. The panel shows the provider timestamp when available and the
+  time the snapshot was fetched.
+- **Preview paper hedge** sums signed filled contracts × multiplier × option
+  delta, then adds previously recorded stock shares. HK uses Futu's delta and
+  contract size. US equity and ETF options use a Black–Scholes estimate based
+  on Yahoo's IV and recognized standard contract sizes. A missing delta or
+  contract size suppresses the stock hedge.
+- **Record paper hedge** uses the displayed snapshotted stock price to record
+  a whole-share offset in the local hedge ledger. Refresh the preview when it
+  expires or the position changes. This is a price and exposure simulation
+  with whole shares, including paper shorts and odd lots.
+
+[futu-snapshot]: https://openapi.futunn.com/futu-api-doc/en/quote/get-market-snapshot.html
 
 Each installation stores its paper blotter in
 `~/.local/share/options-workbench/oems.sqlite3`. Set `WORKBENCH_DB` to choose
@@ -167,6 +190,7 @@ src/vol_surface/live_futu.py   live HK chains via OpenD
 src/vol_surface/service.py     shared yfinance/futu dispatch for CLI + web
 src/vol_surface/web.py         FastAPI backend
 src/vol_surface/oems.py        local paper orders and executions
+src/vol_surface/market_data.py Yahoo Finance and Futu snapshots for paper trading
 src/vol_surface/static/        single-page UI
 src/vol_surface/__init__.py    public API + CLI entry point
 tests/                         pytest suite (pricing, Futu, web)

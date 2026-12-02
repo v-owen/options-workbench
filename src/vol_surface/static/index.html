@@ -362,6 +362,7 @@
             <input id="orderLimit" name="limit_price" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
           </div>
           <p id="ticketQuote" class="ticket-quote" hidden></p>
+          <button class="chip ticket-submit" id="fetchTicketQuote" type="button">Get option quote</button>
           <button class="go ticket-submit" type="submit">Submit paper order</button>
         </form>
       </section>
@@ -391,6 +392,50 @@
         </section>
       </div>
     </div>
+    <section class="oems-card market-card" aria-labelledby="marketTitle">
+      <div class="oems-card-heading">
+        <h2 id="marketTitle">Market data and delta hedge</h2>
+      </div>
+      <form class="market-controls" id="marketControls">
+        <div class="field">
+          <label for="hedgeMarket">Market</label>
+          <select id="hedgeMarket"><option value="US">US</option><option value="HK">HK</option></select>
+        </div>
+        <div class="field">
+          <label for="hedgeSymbol">Underlying</label>
+          <input id="hedgeSymbol" type="text" value="SPY" maxlength="24" required spellcheck="false" />
+        </div>
+        <button class="chip" type="submit" id="refreshMarket">Refresh stock quote</button>
+        <label class="watch-label"><input type="checkbox" id="watchMarket" /> Watch every 30 s</label>
+        <button class="go" type="button" id="previewHedge">Preview paper hedge</button>
+      </form>
+      <div class="market-panel">
+        <p id="marketQuote" class="ticket-quote" role="status">Refresh for the latest stock snapshot.</p>
+        <div id="hedgePreview" hidden>
+          <div class="tablewrap">
+            <table class="blotter-table" aria-label="Option positions and share delta">
+              <thead><tr><th>Option</th><th>Net contracts</th><th>Multiplier</th><th>Delta</th><th>Share delta</th></tr></thead>
+              <tbody id="hedgePositions"></tbody>
+            </table>
+          </div>
+          <div class="hedge-result">
+            <p id="hedgeExposure"></p>
+            <p id="hedgeSuggestion" role="status"></p>
+            <button class="go" type="button" id="recordHedge" hidden>Record paper hedge</button>
+          </div>
+        </div>
+        <p id="hedgeMessage" class="oems-message" role="status" hidden></p>
+        <details class="adv">
+          <summary>Paper stock hedge executions</summary>
+          <div class="tablewrap">
+            <table class="blotter-table" aria-label="Paper stock hedge executions">
+              <thead><tr><th>Underlying</th><th>Shares</th><th>Price</th><th>Price basis</th><th>Source</th><th>Time</th></tr></thead>
+              <tbody id="hedgeLedger"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
     <dialog class="order-dialog" id="orderDialog" aria-labelledby="orderActionTitle">
       <form id="orderAction" class="ticket-form" autocomplete="off">
         <div class="dialog-heading">
@@ -405,6 +450,8 @@
           <label for="actionPrice" id="actionPriceLabel">Premium per unit</label>
           <input type="number" name="price" min="0.000001" max="999999.999999" step="0.000001" id="actionPrice" />
         </div>
+        <button type="button" class="chip ticket-submit" id="actionMarketPrice" hidden>Use market snapshot price</button>
+        <p id="actionQuote" class="ticket-quote" role="status" hidden></p>
         <p id="actionMessage" class="dialog-message" role="alert" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="chip" id="actionClose">Close</button>
