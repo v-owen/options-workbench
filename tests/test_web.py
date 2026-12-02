@@ -110,6 +110,9 @@ def test_invalid_axis_is_rejected_before_building(monkeypatch, client):
 
 def test_axes_endpoint_exposes_choices(client):
     payload = client.get("/api/axes").json()
+    quote_metrics = {"mid", "open_interest", "volume"}
+    assert quote_metrics <= set(payload["x"])
+    assert quote_metrics <= set(payload["y"])
     assert payload["z"] == list(web.Z_CHOICES)
     assert "futu_iv" in payload["z"]
 

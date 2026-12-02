@@ -346,10 +346,8 @@
   }
 
   // ── axis pickers ────────────────────────────────────────────────────────────
-  // An option chain has only two independent dimensions (strike and tenor), so
-  // X and Y are two *representations* of that pair. Picking both members of one
-  // family (K + moneyness, or days + T) is degenerate, so we hide those options
-  // rather than letting the server reject the request.
+  // Strike and tenor each have two equivalent fields. Hide the selected X
+  // field and its equivalent from Y while keeping distinct quote metrics.
   const AXIS_FAMILY = { days: "tenor", T: "tenor", moneyness: "strike", K: "strike" };
   const AXIS_LABEL = {
     moneyness: "moneyness (K/S)", K: "strike", days: "days to expiry", T: "tenor (years)",
@@ -382,8 +380,9 @@
 
     fillAxis("axX", AXES.x, AXES.x.includes(curX) ? curX : AXES.x[0]);
 
-    const famX = AXIS_FAMILY[$("axX").value];
-    const yFields = AXES.y.filter((f) => AXIS_FAMILY[f] !== famX);
+    const x = $("axX").value;
+    const famX = AXIS_FAMILY[x];
+    const yFields = AXES.y.filter((f) => f !== x && (!famX || AXIS_FAMILY[f] !== famX));
     fillAxis("axY", yFields, yFields.includes(curY) ? curY : yFields[0]);
 
     const zf = zFields();
@@ -617,10 +616,11 @@
   seg("typeSeg", "type");
   renderPresets();
   renderSourceHint();
+  renderAxes();
   loadAxes();
   loadSources();
 
-  // Changing X re-derives the valid Y list (they must be different dimensions).
+  // Changing X updates the valid Y choices.
   $("axX").addEventListener("change", renderAxes);
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); submit(false); });

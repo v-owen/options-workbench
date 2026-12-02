@@ -21,6 +21,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 from scipy.interpolate import griddata
+from scipy.spatial import QhullError
 from scipy.stats import norm
 
 __all__ = [
@@ -348,11 +349,8 @@ def build_vol_surface(
 
 # What can go on each axis, as ``(axis title, short title)``.
 #
-# An option chain only has two genuinely independent dimensions — strike and
-# tenor — so the X/Y lists below are two *representations* of the same pair.
-# ``_AXIS_FAMILY`` encodes that: picking both fields of one family (K and
-# moneyness, or days and T) would make the interpolation grid singular, because
-# the second column is just an affine transform of the first.
+# Strike and tenor each have two equivalent fields. Using two fields from the
+# same family leaves the interpolation points on a single line.
 _AXIS_LABELS: dict[str, tuple[str, str]] = {
     "moneyness": ("Moneyness (K/S)", "K/S"),
     "K": ("Strike", "K"),
@@ -444,7 +442,13 @@ def plot_vol_surface(
     gx = np.linspace(xv.min(), xv.max(), gx_n)
     gy = np.linspace(yv.min(), yv.max(), gy_n)
     gx_grid, gy_grid = np.meshgrid(gx, gy)
-    gz = griddata((xv, yv), zv, (gx_grid, gy_grid), method=method)
+    try:
+        gz = griddata((xv, yv), zv, (gx_grid, gy_grid), method=method)
+    except QhullError as exc:
+        raise ValueError(
+            f"Can't interpolate {x!r} × {y!r} as a surface for these quotes. "
+            "Choose other axes, such as strike and days to expiry."
+        ) from exc
 
     z_title = axis_label(z)
     z_short = _axis_short(z)

@@ -143,6 +143,12 @@ def test_plot_rejects_columns_from_the_same_dimension(surface_df):
         plot_vol_surface(surface_df, 100.0, x="K", y="moneyness", z="iv")
 
 
+def test_plot_explains_when_quote_metrics_cannot_form_a_surface(surface_df):
+    surface_df = surface_df.assign(volume=surface_df["K"], open_interest=surface_df["K"] * 2)
+    with pytest.raises(ValueError, match="Choose other axes"):
+        plot_vol_surface(surface_df, 100.0, x="volume", y="open_interest")
+
+
 def test_plot_rejects_unknown_columns_and_bad_options(surface_df):
     with pytest.raises(ValueError, match="not in this dataset"):
         plot_vol_surface(surface_df, 100.0, x="nope", y="days", z="iv")

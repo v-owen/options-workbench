@@ -115,8 +115,8 @@ fig.show()
 
 ### Choosing the axes
 
-The plot is not hard-wired to moneyness × tenor — `x`, `y` and `z` name any
-numeric column:
+The Python plotting function accepts numeric data columns for `x`, `y`, and
+`z`.
 
 ```python
 fig = plot_vol_surface(df, S0, x="K", y="T", z="mid")   # strike × years × price
@@ -124,14 +124,13 @@ fig = plot_vol_surface(df, S0, x="K", y="T", z="mid")   # strike × years × pri
 
 | Axis | Choices |
 |---|---|
-| `x` | `moneyness` (K/S), `K`, `days`, `T` |
-| `y` | the *other* dimension — one strike field + one tenor field |
+| `x`, `y` | `moneyness` (K/S), `K`, `days`, `T`, `mid`, `open_interest`, `volume` |
 | `z` | `iv`, `futu_iv`, `futu_delta`, `mid`, `open_interest`, `volume` |
 
-An option chain has only **two independent dimensions** (strike and tenor), so
-`x`/`y` are two representations of that pair. Pairing both members of one family
-(`K`+`moneyness`, or `days`+`T`) raises `ValueError` — the grid would be singular
-because one column is an affine transform of the other.
+The web UI and CLI offer the choices above. Choose two distinct fields for
+`x` and `y`. Pairing equivalent fields (`K` and `moneyness`, or `days` and `T`)
+raises `ValueError`. Quote metrics need enough variation to form a 2D grid.
+The `futu_iv` and `futu_delta` heights require the Futu source.
 
 `build_vol_surface` uses mid prices and drops zero bid/ask. It estimates `r`
 from the 13-week T-bill (`^IRX`) and `q` from trailing dividends; both can be
