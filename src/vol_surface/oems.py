@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import mock_exchange
 from .market_data import (
     MARKET_CURRENCY,
     MARKET_ZONE,
@@ -97,6 +98,21 @@ class OptionInstrument(Instrument):
     option_type: OptionType
 
 
+class MockBookRequest(OptionInstrument):
+    id: UUID
+    bid: Price
+    ask: Price
+    bid_size: Annotated[int, Field(ge=0, le=100_000, strict=True)]
+    ask_size: Annotated[int, Field(ge=0, le=100_000, strict=True)]
+    multiplier: Quantity
+
+    @model_validator(mode="after")
+    def valid_spread(self) -> MockBookRequest:
+        if self.bid > self.ask:
+            raise ValueError("Mock bid must be at or below the ask.")
+        return self
+
+
 class OrderTerms(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: Quantity
@@ -166,6 +182,7 @@ def _database(*, write: bool = False):
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(SCHEMA)
+        db.executescript(mock_exchange.SCHEMA)
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield db
 
@@ -215,8 +232,14 @@ def _order_payload(row: sqlite3.Row) -> dict:
     return order
 
 
+_ORDERS_WITH_VENUE = """
+    SELECT o.*, CASE WHEN r.order_id IS NULL THEN 'manual' ELSE 'mock_exchange' END AS venue
+    FROM orders o LEFT JOIN mock_routes r ON r.order_id = o.id
+"""
+
+
 def _find_order(db: sqlite3.Connection, order_id: UUID) -> sqlite3.Row:
-    order = db.execute("SELECT * FROM orders WHERE id = ?", (str(order_id),)).fetchone()
+    order = db.execute(_ORDERS_WITH_VENUE + " WHERE o.id = ?", (str(order_id),)).fetchone()
     if order is None:
         raise HTTPException(404, "Paper order not found.")
     return order
@@ -234,10 +257,12 @@ def _working_order(db: sqlite3.Connection, order_id: UUID, revision: int) -> sql
 @router.get("/blotter")
 def blotter():
     with _database() as db:
-        orders = db.execute("SELECT * FROM orders ORDER BY rowid DESC").fetchall()
+        orders = db.execute(_ORDERS_WITH_VENUE + " ORDER BY o.rowid DESC").fetchall()
         executions = db.execute("""
-            SELECT e.*, o.market, o.symbol, o.expiry, o.strike, o.option_type, o.side
+            SELECT e.*, o.market, o.symbol, o.expiry, o.strike, o.option_type, o.side,
+                CASE WHEN m.execution_id IS NULL THEN 'manual' ELSE 'mock_exchange' END AS venue
             FROM executions e JOIN orders o ON o.id = e.order_id
+            LEFT JOIN mock_fills m ON m.execution_id = e.id
             ORDER BY e.id DESC
         """).fetchall()
     return {
@@ -260,7 +285,7 @@ def submit_order(request: NewOrder):
     expiry = request.expiry.isoformat()
     original = request.model_dump_json()
     with _database(write=True) as db:
-        existing = db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        existing = db.execute(_ORDERS_WITH_VENUE + " WHERE o.id = ?", (order_id,)).fetchone()
         if existing is not None:
             if NewOrder.model_validate_json(existing["original_request"]) != request:
                 raise HTTPException(409, "This order ID already belongs to a different ticket.")
@@ -291,10 +316,19 @@ def amend_order(order_id: UUID, request: Amendment):
             _check_limit(order["order_type"], request.limit_price)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+        limit = _ticks(request.limit_price)
+        now = _now()
         db.execute("""
             UPDATE orders SET quantity = ?, limit_price = ?, revision = revision + 1, updated_at = ?
             WHERE id = ?
-        """, (request.quantity, _ticks(request.limit_price), _now(), str(order_id)))
+        """, (request.quantity, limit, now, str(order_id)))
+        if order["venue"] == "mock_exchange":
+            if limit != order["limit_price"] or request.quantity > order["quantity"]:
+                db.execute("""
+                    UPDATE mock_routes SET priority = ? WHERE order_id = ?
+                """, (mock_exchange.next_priority(db), str(order_id)))
+            book = mock_exchange.current_book(db, mock_exchange.BookKey.from_order(order))
+            mock_exchange.match_book(db, book, now)
         return _order_payload(_find_order(db, order_id))
 
 
@@ -302,21 +336,15 @@ def amend_order(order_id: UUID, request: Amendment):
 def record_fill(order_id: UUID, request: Fill):
     with _database(write=True) as db:
         order = _working_order(db, order_id, request.revision)
+        if order["venue"] == "mock_exchange":
+            raise HTTPException(409, "This order is routed. Publish a mock book to match it.")
         if request.quantity > order["quantity"] - order["filled_quantity"]:
             raise HTTPException(422, "Fill quantity exceeds the remaining quantity.")
         price = _ticks(request.price)
         limit = order["limit_price"]
         if limit is not None and (price > limit if order["side"] == "buy" else price < limit):
             raise HTTPException(422, "The fill price is outside the order's limit.")
-        now = _now()
-        db.execute("""
-            INSERT INTO executions (order_id, quantity, price, executed_at) VALUES (?, ?, ?, ?)
-        """, (str(order_id), request.quantity, price, now))
-        db.execute("""
-            UPDATE orders SET filled_quantity = filled_quantity + ?, filled_value = filled_value + ?,
-                revision = revision + 1, updated_at = ?
-            WHERE id = ?
-        """, (request.quantity, request.quantity * price, now, str(order_id)))
+        mock_exchange.record_option_fill(db, str(order_id), request.quantity, price, _now())
         return _order_payload(_find_order(db, order_id))
 
 
@@ -328,6 +356,68 @@ def cancel_order(order_id: UUID, request: OrderRevision):
             UPDATE orders SET cancelled = 1, revision = revision + 1, updated_at = ?
             WHERE id = ?
         """, (_now(), str(order_id)))
+        return _order_payload(_find_order(db, order_id))
+
+
+def _mock_book_payload(book: sqlite3.Row) -> dict:
+    return {
+        **dict(book), "strike": _price(book["strike"]), "bid": _price(book["bid"]), "ask": _price(book["ask"]),
+        "currency": MARKET_CURRENCY[book["market"]],
+    }
+
+
+@router.get("/exchange/books")
+def mock_books():
+    with _database() as db:
+        return [_mock_book_payload(book) for book in mock_exchange.current_books(db)]
+
+
+@router.post("/exchange/books", status_code=201)
+def publish_mock_book(request: MockBookRequest):
+    key = mock_exchange.BookKey(
+        request.market, request.symbol, request.expiry.isoformat(), _ticks(request.strike), request.option_type,
+    )
+    book_id = str(request.id)
+    terms = (_ticks(request.bid), _ticks(request.ask), request.bid_size, request.ask_size, request.multiplier)
+    with _database(write=True) as db:
+        existing = db.execute("SELECT * FROM mock_books WHERE id = ?", (book_id,)).fetchone()
+        if existing is not None:
+            original = tuple(existing[name] for name in ("bid", "ask", "bid_size", "ask_size", "multiplier"))
+            if mock_exchange.BookKey.from_order(existing) != key or original != terms:
+                raise HTTPException(409, "This book ID already belongs to a different quote.")
+            return _mock_book_payload(existing)
+        if _expired(request.market, key.expiry):
+            raise HTTPException(422, "Choose a contract that expires today or later.")
+        previous = mock_exchange.current_book(db, key)
+        if previous is not None and previous["multiplier"] != request.multiplier:
+            raise HTTPException(422, "The multiplier must match the existing book for this contract.")
+        now = _now()
+        book = db.execute("""
+            INSERT INTO mock_books (
+                id, market, symbol, expiry, strike, option_type, bid, ask, bid_size, ask_size,
+                multiplier, bid_remaining, ask_remaining, published_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
+        """, (book_id, *key, *terms, request.bid_size, request.ask_size, now)).fetchone()
+        mock_exchange.match_book(db, book, now)
+        return _mock_book_payload(mock_exchange.current_book(db, key))
+
+
+@router.post("/orders/{order_id}/route/mock")
+def route_to_mock_exchange(order_id: UUID, request: OrderRevision):
+    with _database(write=True) as db:
+        order = _find_order(db, order_id)
+        if order["venue"] == "mock_exchange":
+            return _order_payload(order)
+        order = _working_order(db, order_id, request.revision)
+        book = mock_exchange.current_book(db, mock_exchange.BookKey.from_order(order))
+        if book is None:
+            raise HTTPException(409, "Publish a mock book for this contract before routing the order.")
+        now = _now()
+        db.execute("""
+            INSERT INTO mock_routes (order_id, arrival_book_id, priority, routed_at) VALUES (?, ?, ?, ?)
+        """, (str(order_id), book["id"], mock_exchange.next_priority(db), now))
+        db.execute("UPDATE orders SET revision = revision + 1, updated_at = ? WHERE id = ?", (now, str(order_id)))
+        mock_exchange.match_book(db, book, now)
         return _order_payload(_find_order(db, order_id))
 
 
