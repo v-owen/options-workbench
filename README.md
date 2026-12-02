@@ -36,7 +36,7 @@ Web UI:
 
 ```bash
 ./scripts/start-web.sh          # http://127.0.0.1:8000
-# or: uv run options-workbench
+# or: uv run --no-sync options-workbench
 ```
 
 CLI:
