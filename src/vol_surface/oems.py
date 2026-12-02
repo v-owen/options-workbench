@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import mock_exchange, tca
+from . import mock_exchange, portfolio, tca
 from .market_data import (
     MARKET_CURRENCY,
     MARKET_ZONE,
@@ -376,6 +376,13 @@ def mock_books():
 def execution_costs(market: Market | None = None, venue: tca.Venue | None = None):
     with _database() as db:
         return tca.report(db, SCALE, market, venue)
+
+
+@router.get("/portfolio")
+def positions_report(marks: portfolio.MarkMode = "local"):
+    with _database() as db:
+        inventory = portfolio.read_inventory(db, SCALE)
+    return portfolio.report(inventory, marks, load=market_snapshot)
 
 
 @router.post("/exchange/books", status_code=201)
