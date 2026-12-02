@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from collections import OrderedDict
 from contextlib import closing, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from math import fsum
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -32,6 +36,7 @@ Price = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=6)]
 Quantity = Annotated[int, Field(ge=1, le=100_000, strict=True)]
 Revision = Annotated[int, Field(ge=1, strict=True)]
 SCALE = 1_000_000
+HEDGE_PREVIEW_SECONDS = 90
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS orders (
@@ -58,6 +63,18 @@ CREATE TABLE IF NOT EXISTS executions (
     order_id TEXT NOT NULL REFERENCES orders(id),
     quantity INTEGER NOT NULL,
     price INTEGER NOT NULL,
+    executed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hedge_executions (
+    id TEXT PRIMARY KEY,
+    market TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    shares INTEGER NOT NULL,
+    price INTEGER NOT NULL,
+    price_basis TEXT NOT NULL,
+    source TEXT NOT NULL,
+    quote_as_of TEXT,
+    fetched_at TEXT NOT NULL,
     executed_at TEXT NOT NULL
 );
 """
@@ -109,6 +126,30 @@ class Amendment(OrderTerms, OrderRevision):
 class Fill(OrderRevision):
     quantity: Quantity
     price: Price
+
+
+class HedgeConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+
+
+@dataclass(frozen=True)
+class HedgePreview:
+    market: Market
+    symbol: str
+    positions: dict[Contract, int]
+    stock: int
+    shares: int
+    price: int
+    price_basis: str
+    source: str
+    quote_as_of: str | None
+    fetched_at: str
+    expires: float
+
+
+_hedge_previews: OrderedDict[UUID, HedgePreview] = OrderedDict()
+_preview_lock = Lock()
 
 
 def _check_limit(order_type: str, limit: Decimal | None) -> None:
@@ -332,3 +373,117 @@ def option_quote(request: OptionInstrument):
         **_snapshot_payload(request, snapshot),
         "option": asdict(option),
     }
+
+
+def _positions(db: sqlite3.Connection, market: Market, symbol: str) -> tuple[dict[Contract, int], int]:
+    today = datetime.now(MARKET_ZONE[market]).date().isoformat()
+    options = db.execute("""
+        SELECT expiry, strike, option_type,
+            SUM(CASE side WHEN 'buy' THEN filled_quantity ELSE -filled_quantity END) AS contracts
+        FROM orders
+        WHERE market = ? AND REPLACE(symbol, '.', '-') = ? AND expiry >= ? AND filled_quantity > 0
+        GROUP BY expiry, strike, option_type
+        HAVING contracts <> 0
+        ORDER BY expiry, strike, option_type
+    """, (market, symbol, today)).fetchall()
+    shares = db.execute("""
+        SELECT COALESCE(SUM(shares), 0) FROM hedge_executions WHERE market = ? AND symbol = ?
+    """, (market, symbol)).fetchone()[0]
+    return {
+        Contract(date.fromisoformat(row["expiry"]), Decimal(row["strike"]) / SCALE, row["option_type"]):
+        row["contracts"] for row in options
+    }, shares
+
+
+@router.post("/hedges/preview")
+def preview_hedge(request: Instrument):
+    with _database() as db:
+        positions, shares = _positions(db, request.market, request.symbol)
+    snapshot = _get_snapshot(request, positions)
+    details = []
+    for contract, quantity in positions.items():
+        quote = snapshot.options.get(contract)
+        delta = quote.delta if quote else None
+        multiplier = quote.multiplier if quote else None
+        details.append({
+            **asdict(contract),
+            "strike": str(contract.strike),
+            "contracts": quantity,
+            "delta": delta,
+            "multiplier": multiplier,
+            "stock_delta": quantity * multiplier * delta if multiplier is not None and delta is not None else None,
+        })
+    result = {
+        **_snapshot_payload(request, snapshot),
+        "positions": details,
+        "stock_shares": shares,
+        "net_delta": None,
+        "suggestion": None,
+    }
+    if any(position["stock_delta"] is None for position in details):
+        return {**result, "note": "Some positions are missing a contract multiplier or delta."}
+    net_delta = fsum(position["stock_delta"] for position in details) + shares
+    result["net_delta"] = net_delta
+    adjustment = round(-net_delta)
+    if adjustment == 0:
+        note = "No open option or stock position." if not positions and not shares else "No whole-share adjustment is needed."
+        return {**result, "note": note}
+    price, basis = snapshot.underlying.paper_price("buy" if adjustment > 0 else "sell")
+    if price is None or (ticks := round(price * SCALE)) <= 0:
+        return {**result, "note": "No usable stock price for the paper hedge."}
+
+    preview_id = uuid4()
+    preview = HedgePreview(
+        request.market, request.symbol, positions, shares, adjustment, ticks, basis,
+        snapshot.source, snapshot.underlying.as_of, snapshot.fetched_at.isoformat(),
+        monotonic() + HEDGE_PREVIEW_SECONDS,
+    )
+    with _preview_lock:
+        _hedge_previews[preview_id] = preview
+        while len(_hedge_previews) > 128:
+            _hedge_previews.popitem(last=False)
+    return {
+        **result,
+        "suggestion": {
+            "id": preview_id,
+            "shares": adjustment,
+            "price": _price(ticks),
+            "price_basis": basis,
+            "residual_delta": net_delta + adjustment,
+            "valid_seconds": HEDGE_PREVIEW_SECONDS,
+        },
+    }
+
+
+def _hedge_payload(row: sqlite3.Row) -> dict:
+    return {**dict(row), "price": _price(row["price"]), "currency": MARKET_CURRENCY[row["market"]]}
+
+
+@router.get("/hedges")
+def hedge_ledger():
+    with _database() as db:
+        return [_hedge_payload(row) for row in db.execute("SELECT * FROM hedge_executions ORDER BY rowid DESC")]
+
+
+@router.post("/hedges", status_code=201)
+def record_hedge(request: HedgeConfirmation):
+    key = str(request.id)
+    with _preview_lock:
+        preview = _hedge_previews.get(request.id)
+    with _database(write=True) as db:
+        existing = db.execute("SELECT * FROM hedge_executions WHERE id = ?", (key,)).fetchone()
+        if existing is not None:
+            return _hedge_payload(existing)
+        if preview is None or preview.expires < monotonic():
+            raise HTTPException(409, "Preview expired. Calculate the hedge again.")
+        if _positions(db, preview.market, preview.symbol) != (preview.positions, preview.stock):
+            raise HTTPException(409, "Positions changed. Calculate the hedge again.")
+        row = db.execute("""
+            INSERT INTO hedge_executions (
+                id, market, symbol, shares, price, price_basis, source, quote_as_of, fetched_at, executed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
+        """, (
+            key, preview.market, preview.symbol, preview.shares, preview.price, preview.price_basis,
+            preview.source, preview.quote_as_of, preview.fetched_at, _now(),
+        )).fetchone()
+        return _hedge_payload(row)
