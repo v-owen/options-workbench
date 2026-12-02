@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import mock_exchange
+from . import mock_exchange, tca
 from .market_data import (
     MARKET_CURRENCY,
     MARKET_ZONE,
@@ -161,6 +161,7 @@ class HedgePreview:
     source: str
     quote_as_of: str | None
     fetched_at: str
+    midpoint_twice: int | None
     expires: float
 
 
@@ -181,8 +182,7 @@ def _database(*, write: bool = False):
     with closing(sqlite3.connect(path, timeout=10)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
-        db.executescript(SCHEMA)
-        db.executescript(mock_exchange.SCHEMA)
+        db.executescript(SCHEMA + mock_exchange.SCHEMA + tca.SCHEMA)
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield db
 
@@ -372,6 +372,12 @@ def mock_books():
         return [_mock_book_payload(book) for book in mock_exchange.current_books(db)]
 
 
+@router.get("/tca")
+def execution_costs(market: Market | None = None, venue: tca.Venue | None = None):
+    with _database() as db:
+        return tca.report(db, SCALE, market, venue)
+
+
 @router.post("/exchange/books", status_code=201)
 def publish_mock_book(request: MockBookRequest):
     key = mock_exchange.BookKey(
@@ -523,10 +529,14 @@ def preview_hedge(request: Instrument):
         return {**result, "note": "No usable stock price for the paper hedge."}
 
     preview_id = uuid4()
+    bid, ask = snapshot.underlying.bid, snapshot.underlying.ask
+    midpoint_twice = round(bid * SCALE) + round(ask * SCALE) if (
+        bid is not None and ask is not None and 0 < bid <= ask and round(bid * SCALE) > 0
+    ) else None
     preview = HedgePreview(
         request.market, request.symbol, positions, shares, adjustment, ticks, basis,
         snapshot.source, snapshot.underlying.as_of, snapshot.fetched_at.isoformat(),
-        monotonic() + HEDGE_PREVIEW_SECONDS,
+        midpoint_twice, monotonic() + HEDGE_PREVIEW_SECONDS,
     )
     with _preview_lock:
         _hedge_previews[preview_id] = preview
@@ -576,4 +586,6 @@ def record_hedge(request: HedgeConfirmation):
             key, preview.market, preview.symbol, preview.shares, preview.price, preview.price_basis,
             preview.source, preview.quote_as_of, preview.fetched_at, _now(),
         )).fetchone()
+        if preview.midpoint_twice is not None:
+            db.execute("INSERT INTO hedge_arrivals VALUES (?, ?)", (key, preview.midpoint_twice))
         return _hedge_payload(row)

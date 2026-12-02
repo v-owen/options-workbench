@@ -183,6 +183,10 @@ def test_market_quotes_and_hedge_rebalance(client, ticket, market_feed):
     assert fill.status_code == 201
     assert client.post("/api/oems/hedges", json=confirmation).json() == fill.json()
     assert client.get("/api/oems/hedges").json() == [fill.json()]
+    costs = client.get("/api/oems/tca", params={"venue": "paper_hedge"}).json()
+    assert costs["fills"][0]["arrival_mid"] == "700.5"
+    assert costs["fills"][0]["slippage_cost"] == "30.5"
+    assert costs["fills"][0]["slippage_bps"] == "3.57"
     neutral = client.post("/api/oems/hedges/preview", json=underlying).json()
     assert neutral["stock_shares"] == -122
     assert neutral["net_delta"] == 0

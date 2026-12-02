@@ -127,3 +127,47 @@ def test_sells_use_bid_and_validate_contract_and_book_terms(exchange, contract):
     unmarketable = route(exchange, submit(exchange, contract, side="sell", limit_price="2.01"))
     assert marketable["average_fill_price"] == "2"
     assert unmarketable["filled_quantity"] == 0
+
+
+def test_tca_uses_arrival_midpoint_and_notional_weights(exchange, contract):
+    arrival = publish(exchange, book_terms(contract, ask="2.4"))
+    buy = route(exchange, submit(exchange, contract, limit_price="2.05"))
+    assert buy["status"] == "working"
+    execution_book = publish(exchange, book_terms(contract, bid="1.8", ask="2"))
+    sell = route(exchange, submit(exchange, contract, side="sell", quantity=1, limit_price="1.8"))
+    manual = submit(exchange, contract)
+    assert exchange.post(f"/api/oems/orders/{manual['id']}/executions", json={
+        "revision": 1, "quantity": 1, "price": "2.05",
+    }).status_code == 201
+
+    report = exchange.get("/api/oems/tca").json()
+    fills = {row["order_id"]: row for row in report["fills"]}
+    assert fills[buy["id"]]["arrival_mid"] == "2.2"
+    assert fills[buy["id"]]["slippage_cost"] == "-40"
+    assert fills[buy["id"]]["slippage_bps"] == "-909.09"
+    assert fills[buy["id"]]["benchmark_book_id"] == arrival["id"]
+    assert fills[buy["id"]]["fill_book_id"] == execution_book["id"]
+    assert fills[sell["id"]]["slippage_cost"] == "10"
+    assert fills[sell["id"]]["slippage_bps"] == "526.32"
+    assert fills[manual["id"]]["arrival_mid"] is None
+    assert fills[manual["id"]]["slippage_cost"] is None
+    assert report["summary"] == [{
+        "currency": "USD", "total_fills": 3, "benchmarked_fills": 2,
+        "slippage_cost": "-30", "weighted_slippage_bps": "-476.19",
+    }]
+    filtered = exchange.get("/api/oems/tca", params={"venue": "mock_exchange"}).json()
+    assert len(filtered["fills"]) == 2
+    assert exchange.get("/api/oems/tca", params={"market": "HK"}).json()["fills"] == []
+
+
+def test_tca_keeps_currencies_separate_and_uses_contract_size(exchange, contract):
+    hk = {**contract, "market": "HK", "symbol": "00700", "strike": "345"}
+    for instrument, multiplier in ((contract, 100), (hk, 500)):
+        publish(exchange, book_terms(instrument, multiplier=multiplier))
+        order = submit(exchange, instrument, order_type="market", limit_price=None, side="sell")
+        route(exchange, order)
+    summary = exchange.get("/api/oems/tca").json()["summary"]
+    summary = {row["currency"]: row for row in summary}
+    assert summary["USD"]["slippage_cost"] == "50"
+    assert summary["HKD"]["slippage_cost"] == "250"
+    assert summary["USD"]["weighted_slippage_bps"] == summary["HKD"]["weighted_slippage_bps"] == "1111.11"
