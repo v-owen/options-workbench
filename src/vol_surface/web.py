@@ -35,6 +35,7 @@ from .core import (
     axis_label,
     plot_vol_surface,
 )
+from .oems import router as oems_router
 from .service import build_surface
 
 __all__ = ["app", "run"]
@@ -43,7 +44,8 @@ STATIC_DIR = Path(__file__).parent / "static"
 CACHE_TTL = 90.0
 CACHE_MAX = 32
 
-app = FastAPI(title="vol-surface", docs_url="/api/docs")
+app = FastAPI(title="Options Workbench", docs_url="/api/docs")
+app.include_router(oems_router)
 
 # One build at a time: the Futu quota is per-account, not per-connection.
 _build_lock = threading.Lock()
@@ -289,6 +291,7 @@ def _futu_status() -> tuple[bool, str]:
 
 
 @app.get("/", response_class=HTMLResponse)
+@app.get("/oems", response_class=HTMLResponse)
 def index() -> HTMLResponse:
     return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 

@@ -1,10 +1,17 @@
 services:
   vol-surface:
     build: .
-    image: vol-surface:latest
+    image: options-workbench:latest
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    environment:
+      WORKBENCH_DB: /data/oems.sqlite3
+    volumes:
+      - workbench-data:/data
     restart: unless-stopped
     # The yfinance (US, delayed) source works in the container as-is.
     # The futu (live HK) source depends on the SSH tunnel + OpenD on the host,
     # so run that path natively instead of inside the container.
+
+volumes:
+  workbench-data:

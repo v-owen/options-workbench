@@ -1,0 +1,274 @@
+const $ = (id) => document.getElementById(id);
+const statuses = {
+  working: "Working",
+  partially_filled: "Part filled",
+  filled: "Filled",
+  cancelled: "Cancelled",
+  expired: "Expired",
+};
+const actionLabels = { fill: "Record fill", amend: "Amend", cancel: "Cancel order" };
+const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
+
+async function request(path, method = "GET", data) {
+  const response = await fetch(`/api/oems${path}`, data ? {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  } : {});
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = Array.isArray(body.detail)
+      ? body.detail.map((field) => `${field.loc.at(-1)}: ${field.msg}`).join(" · ")
+      : body.detail;
+    throw new Error(detail || `HTTP ${response.status}`, { cause: response.status });
+  }
+  return body;
+}
+
+function newOrderId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+function message(element, text, error = false) {
+  element.textContent = text;
+  element.hidden = !text;
+  element.classList.toggle("error", error);
+}
+
+function contractText(order) {
+  return `${order.expiry} · ${order.strike} ${order.option_type === "call" ? "C" : "P"}`;
+}
+
+function premium(value, currency) {
+  return value === null ? "—" : `${value} ${currency}`;
+}
+
+function contractCell(row, order) {
+  const cell = row.insertCell();
+  cell.className = "order-contract";
+  cell.textContent = `${order.market} · ${order.symbol}`;
+  const detail = document.createElement("span");
+  detail.className = "contract-detail";
+  detail.textContent = contractText(order);
+  cell.append(detail);
+}
+
+function sideCell(row, order) {
+  const cell = row.insertCell();
+  cell.className = `order-${order.side}`;
+  cell.textContent = order.side === "buy" ? "Buy" : "Sell";
+}
+
+function referenceCell(row, orderId) {
+  const cell = row.insertCell();
+  cell.textContent = orderId.slice(0, 8);
+  cell.title = orderId;
+}
+
+function emptyRow(table, columns, caption) {
+  const cell = table.insertRow().insertCell();
+  cell.colSpan = columns;
+  cell.className = "blotter-empty";
+  cell.textContent = caption;
+}
+
+export function initOems() {
+  const ticket = $("orderTicket");
+  const notice = $("oemsMessage");
+  const dialog = $("orderDialog");
+  const actionForm = $("orderAction");
+  const actionNotice = $("actionMessage");
+  let action;
+  let attemptedTicket;
+  let loadCount = 0;
+
+  function marketChanged() {
+    $("orderSymbol").placeholder = $("orderMarket").value === "HK" ? "00700" : "SPY";
+  }
+
+  function updateLimitControl() {
+    const limit = $("orderType").value === "limit";
+    $("orderLimitField").hidden = !limit;
+    $("orderLimit").disabled = !limit;
+    $("orderLimit").required = limit;
+  }
+
+  function prefill(contract) {
+    $("orderMarket").value = contract.market;
+    $("orderSymbol").value = contract.symbol;
+    $("orderExpiry").value = contract.expiry;
+    $("orderStrike").value = contract.strike;
+    $("orderRight").value = contract.option_type;
+    $("orderSide").value = "buy";
+    $("orderType").value = "limit";
+    $("orderQty").value = 1;
+    $("orderLimit").value = contract.ask > 0 ? contract.ask : contract.mid > 0 ? contract.mid : "";
+    const quote = $("ticketQuote");
+    const quoteValue = (value) => value > 0 ? value : "—";
+    quote.textContent = `Surface snapshot · Bid ${quoteValue(contract.bid)} · Ask ${quoteValue(contract.ask)}`;
+    quote.hidden = false;
+    marketChanged();
+    updateLimitControl();
+    $("orderSide").focus();
+  }
+
+  function openAction(kind, order) {
+    action = { kind, order };
+    actionForm.reset();
+    message(actionNotice, "");
+    $("orderActionTitle").textContent = actionLabels[kind];
+    $("orderActionContract").textContent =
+      `${order.market} · ${order.symbol} · ${contractText(order)}${kind === "cancel" ? ` · ${order.remaining_quantity} remaining` : ""}`;
+    const amend = kind === "amend";
+    const fill = kind === "fill";
+    const hasPrice = fill || (amend && order.order_type === "limit");
+    $("actionQtyField").hidden = !(fill || amend);
+    $("actionQty").disabled = !(fill || amend);
+    $("actionQty").required = fill || amend;
+    $("actionQty").min = amend ? order.filled_quantity + 1 : 1;
+    $("actionQty").max = amend ? 100_000 : order.remaining_quantity;
+    $("actionQty").value = amend ? order.quantity : order.remaining_quantity;
+    $("actionQtyLabel").textContent = amend ? "Total contracts" : "Contracts to fill";
+    $("actionPriceField").hidden = !hasPrice;
+    $("actionPrice").disabled = !hasPrice;
+    $("actionPrice").required = hasPrice;
+    $("actionPrice").value = order.limit_price ?? "";
+    $("actionPriceLabel").textContent = amend ? "Limit premium per unit" : "Fill premium per unit";
+    $("actionSubmit").textContent = amend ? "Save amendment" : actionLabels[kind];
+    $("actionSubmit").disabled = false;
+    dialog.showModal();
+  }
+
+  function render({ orders, executions }) {
+    const ordersBody = $("ordersBody");
+    const executionsBody = $("executionsBody");
+    ordersBody.replaceChildren();
+    executionsBody.replaceChildren();
+    const working = orders.filter((order) => order.remaining_quantity > 0).length;
+    $("orderSummary").textContent = `${working} working · ${orders.length} total`;
+    if (!orders.length) emptyRow(ordersBody, 8, "No paper orders yet.");
+    if (!executions.length) emptyRow(executionsBody, 6, "Recorded fills appear here.");
+
+    for (const order of orders) {
+      const row = ordersBody.insertRow();
+      contractCell(row, order);
+      referenceCell(row, order.id);
+      sideCell(row, order);
+      row.insertCell().textContent = order.limit_price === null ? "Market" : premium(order.limit_price, order.currency);
+      row.insertCell().textContent = `${order.filled_quantity} / ${order.quantity}`;
+      row.insertCell().textContent = premium(order.average_fill_price, order.currency);
+      const status = row.insertCell();
+      status.className = `order-status order-state-${order.status}`;
+      status.textContent = statuses[order.status];
+      const actions = row.insertCell();
+      if (order.remaining_quantity === 0) continue;
+      const group = document.createElement("div");
+      group.className = "order-actions";
+      for (const [kind, label] of [["fill", "Fill"], ["amend", "Amend"], ["cancel", "Cancel"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "chip";
+        button.textContent = label;
+        button.addEventListener("click", () => openAction(kind, order));
+        group.append(button);
+      }
+      actions.append(group);
+    }
+
+    for (const fill of executions) {
+      const row = executionsBody.insertRow();
+      contractCell(row, fill);
+      referenceCell(row, fill.order_id);
+      sideCell(row, fill);
+      row.insertCell().textContent = fill.quantity;
+      row.insertCell().textContent = premium(fill.price, fill.currency);
+      row.insertCell().textContent = timeFormat.format(new Date(fill.executed_at));
+    }
+  }
+
+  async function reload() {
+    const load = ++loadCount;
+    try {
+      const snapshot = await request("/blotter");
+      if (load === loadCount) render(snapshot);
+    } catch (error) {
+      if (load === loadCount) message(notice, `Could not load the blotter. ${error.message}`, true);
+    }
+  }
+
+  ticket.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    const data = Object.fromEntries(new FormData(ticket));
+    data.quantity = Number(data.quantity);
+    data.limit_price ??= null;
+    const key = JSON.stringify(data);
+    if (!attemptedTicket || attemptedTicket.key !== key) attemptedTicket = { key, id: newOrderId() };
+    button.disabled = true;
+    message(notice, "");
+    try {
+      await request("/orders", "POST", { ...data, id: attemptedTicket.id });
+      attemptedTicket = null;
+      message(notice, "Paper order submitted.");
+      await reload();
+    } catch (error) {
+      message(notice, error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  actionForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const { kind, order } = action;
+    const submit = $("actionSubmit");
+    const base = `/orders/${order.id}`;
+    const data = { revision: order.revision };
+    submit.disabled = true;
+    $("actionClose").disabled = true;
+    message(actionNotice, "");
+    try {
+      if (kind === "fill") {
+        await request(`${base}/executions`, "POST", {
+          ...data, quantity: $("actionQty").valueAsNumber, price: $("actionPrice").value,
+        });
+      } else if (kind === "amend") {
+        await request(base, "PATCH", {
+          ...data, quantity: $("actionQty").valueAsNumber, limit_price: $("actionPrice").value || null,
+        });
+      } else {
+        await request(`${base}/cancel`, "POST", data);
+      }
+      dialog.close();
+      message(notice, { fill: "Paper fill recorded.", amend: "Paper order amended.", cancel: "Paper order cancelled." }[kind]);
+      await reload();
+    } catch (error) {
+      message(actionNotice, error.message, true);
+      if (error.cause === 409) await reload();
+    } finally {
+      $("actionClose").disabled = false;
+      submit.disabled = false;
+    }
+  });
+
+  dialog.addEventListener("cancel", (event) => {
+    if ($("actionClose").disabled) event.preventDefault();
+  });
+  $("actionClose").addEventListener("click", () => dialog.close());
+  $("refreshBlotter").addEventListener("click", () => {
+    message(notice, "");
+    reload();
+  });
+  $("orderMarket").addEventListener("change", marketChanged);
+  $("orderType").addEventListener("change", updateLimitControl);
+  for (const id of ["orderMarket", "orderSymbol", "orderExpiry", "orderStrike", "orderRight"]) {
+    $(id).addEventListener("input", () => { $("ticketQuote").hidden = true; });
+  }
+  updateLimitControl();
+  return { reload, prefill };
+}

@@ -2651,7 +2651,7 @@ wheels = [
 ]
 
 [[package]]
-name = "vol-surface"
+name = "options-workbench"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -2661,6 +2661,7 @@ dependencies = [
     { name = "pandas" },
     { name = "plotly" },
     { name = "py-vollib" },
+    { name = "pydantic" },
     { name = "quantlib" },
     { name = "scipy" },
     { name = "uvicorn", extra = ["standard"] },
@@ -2687,6 +2688,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.1.1" },
     { name = "plotly", specifier = ">=7.2.0" },
     { name = "py-vollib", specifier = ">=1.0.12" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "quantlib", specifier = ">=1.44" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },

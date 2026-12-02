@@ -3,6 +3,8 @@
 __pycache__
 *.py[cod]
 .env
+*.sqlite3
+*.sqlite3-*
 vol_surface.html
 *.ipynb
 *.egg-info

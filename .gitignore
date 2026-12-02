@@ -11,6 +11,8 @@ wheels/
 
 # Local secrets
 .env
+*.sqlite3
+*.sqlite3-*
 
 # Generated artifacts
 vol_surface.html

@@ -1,7 +1,8 @@
-# vol-surface
+# Options Workbench
 
-Build an implied-volatility surface from option chains and view it as an
-interactive 3D plot (moneyness × tenor × IV). Everything runs locally.
+**Vol Surface** builds interactive 3D implied-volatility surfaces from option
+chains. **OEMS** is a local paper order and execution workspace. Switch between
+them from the top navigation.
 
 Two data sources, one pricing engine:
 
@@ -35,6 +36,7 @@ Web UI:
 
 ```bash
 ./scripts/start-web.sh          # http://127.0.0.1:8000
+# or: uv run options-workbench
 ```
 
 CLI:
@@ -61,8 +63,9 @@ The same commands live in `scripts/`:
 ## Docker
 
 ```bash
-docker build -t vol-surface .
-docker run -p 8000:8000 vol-surface
+docker build -t options-workbench .
+docker run -p 127.0.0.1:8000:8000 -e WORKBENCH_DB=/data/oems.sqlite3 \
+  -v options-workbench-data:/data options-workbench
 ```
 
 Or with Compose:
@@ -74,6 +77,26 @@ docker compose up --build
 Open http://localhost:8000. The image installs the base dependencies only, so
 the `yfinance` source works as-is; for the `futu` source use a native install
 with `uv sync --extra futu` plus the host's SSH tunnel and OpenD.
+
+## Paper OEMS
+
+1. Open **OEMS** at `/oems` and enter a US or HK option contract. Select
+   **Order** on a Vol Surface contract row to prefill the ticket from that
+   snapshot.
+2. Submit a paper buy or sell as a limit or market order.
+3. Use **Fill** to record a simulated execution at a price and quantity you
+   enter. The blotter tracks partial fills, remaining quantity, and weighted
+   average premium. A limit order only accepts fills at its limit or better.
+4. Use **Amend** to change the total quantity or the limit on a working order.
+   **Cancel** closes the unfilled remainder and preserves recorded executions.
+
+Market and limit orders stay working until manually filled, cancelled, or past
+the contract's expiry date. Prices are option premiums per unit in USD or HKD.
+The simulator leaves quotes as reference data and never sends orders to a broker.
+
+Each installation stores its paper blotter in
+`~/.local/share/options-workbench/oems.sqlite3`. Set `WORKBENCH_DB` to choose
+another location. Docker Compose stores the database in a named volume.
 
 ## Futu (live HK)
 
@@ -143,6 +166,7 @@ src/vol_surface/core.py        BSM pricing, IV, Greeks, surface build + plot
 src/vol_surface/live_futu.py   live HK chains via OpenD
 src/vol_surface/service.py     shared yfinance/futu dispatch for CLI + web
 src/vol_surface/web.py         FastAPI backend
+src/vol_surface/oems.py        local paper orders and executions
 src/vol_surface/static/        single-page UI
 src/vol_surface/__init__.py    public API + CLI entry point
 tests/                         pytest suite (pricing, Futu, web)

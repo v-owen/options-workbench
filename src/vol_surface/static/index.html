@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Vol Surface</title>
+<title>Options Workbench · Vol Surface</title>
 <script src="/plotly.min.js"></script>
+<link rel="stylesheet" href="/static/oems.css" />
 <style>
   :root {
     --bg: #0b0e13;
@@ -46,8 +47,18 @@
     font-size: 14px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
     line-height: 1.1;
   }
-  .sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; letter-spacing: .01em; }
   .spacer { flex: 1; }
+  [hidden] { display: none !important; }
+  .workbench-nav { display: flex; gap: 4px; }
+  .workbench-nav a {
+    padding: 6px 11px; border: 1px solid transparent; border-radius: 3px;
+    color: var(--muted); text-decoration: none; white-space: nowrap;
+  }
+  .workbench-nav a:hover { color: var(--text); }
+  .workbench-nav a[aria-current="page"] {
+    background: rgba(224,163,62,.10); border-color: rgba(224,163,62,.26); color: var(--accent);
+  }
+  :is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* ── source badge ────────────────────────────────────── */
   .badge {
@@ -174,6 +185,8 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   @media (max-width: 720px) {
+    .topbar { flex-wrap: wrap; gap: 10px; }
+    .workbench-nav { order: 1; width: 100%; }
     form { flex-direction: column; align-items: stretch; }
     .field { width: 100%; }
     .seg { width: 100%; }
@@ -188,14 +201,19 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-txt">
-        <div class="title">Vol Surface</div>
-        <div class="sub">implied volatility · moneyness × tenor</div>
+        <div class="title">Options Workbench</div>
       </div>
     </div>
+    <nav class="workbench-nav" aria-label="Workspace">
+      <a href="/" id="surfaceLink" aria-current="page">Vol Surface</a>
+      <a href="/oems" id="oemsLink">OEMS</a>
+    </nav>
     <div class="spacer"></div>
     <div id="srcBadge" class="badge">checking sources…</div>
+    <div id="paperBadge" class="badge" hidden>Paper trading</div>
   </header>
 
+  <main id="surfacePane" aria-label="Vol Surface">
   <div class="toolbar">
     <form id="form" autocomplete="off">
       <div class="field ticker-field">
@@ -292,19 +310,151 @@
       <table>
         <thead><tr>
           <th>expiry</th><th>days</th><th>K</th><th>K/S</th>
-          <th>bid</th><th>ask</th><th>mid</th><th>IV</th><th id="thFutu" style="display:none">futu IV</th>
+          <th>bid</th><th>ask</th><th>mid</th><th>IV</th><th id="thFutu" style="display:none">futu IV</th><th>OEMS</th>
         </tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
   </div>
+  </main>
+
+  <main id="oemsPane" aria-label="Order and execution management" hidden>
+    <div class="oems-layout">
+      <section class="oems-card order-ticket" aria-labelledby="ticketTitle">
+        <div class="oems-card-heading">
+          <h1 id="ticketTitle">Paper order ticket</h1>
+        </div>
+        <form id="orderTicket" class="ticket-form" autocomplete="off">
+          <div class="field">
+            <label for="orderMarket">Market</label>
+            <select id="orderMarket" name="market"><option value="US">US · USD</option><option value="HK">HK · HKD</option></select>
+          </div>
+          <div class="field">
+            <label for="orderSymbol">Underlying</label>
+            <input id="orderSymbol" name="symbol" type="text" placeholder="SPY" maxlength="24" required spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="orderExpiry">Expiry</label>
+            <input id="orderExpiry" name="expiry" type="date" required />
+          </div>
+          <div class="field">
+            <label for="orderStrike">Strike</label>
+            <input id="orderStrike" name="strike" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
+          </div>
+          <div class="field">
+            <label for="orderRight">Option type</label>
+            <select id="orderRight" name="option_type"><option value="call">Call</option><option value="put">Put</option></select>
+          </div>
+          <div class="field">
+            <label for="orderSide">Side</label>
+            <select id="orderSide" name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select>
+          </div>
+          <div class="field">
+            <label for="orderType">Order type</label>
+            <select id="orderType" name="order_type"><option value="limit">Limit</option><option value="market">Market</option></select>
+          </div>
+          <div class="field">
+            <label for="orderQty">Contracts</label>
+            <input id="orderQty" name="quantity" type="number" min="1" max="100000" value="1" required />
+          </div>
+          <div class="field" id="orderLimitField">
+            <label for="orderLimit">Limit premium per unit</label>
+            <input id="orderLimit" name="limit_price" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
+          </div>
+          <p id="ticketQuote" class="ticket-quote" hidden></p>
+          <button class="go ticket-submit" type="submit">Submit paper order</button>
+        </form>
+      </section>
+
+      <div class="oems-blotters">
+        <p id="oemsMessage" class="oems-message" role="status" aria-live="polite" hidden></p>
+        <section class="oems-card" aria-labelledby="ordersTitle">
+          <div class="oems-card-heading">
+            <div><h2 id="ordersTitle">Orders</h2><p id="orderSummary"></p></div>
+            <button type="button" class="chip" id="refreshBlotter">Refresh</button>
+          </div>
+          <div class="tablewrap">
+            <table class="blotter-table" aria-labelledby="ordersTitle">
+              <thead><tr><th>Contract</th><th>Order</th><th>Side</th><th>Type / limit</th><th>Filled / total</th><th>Avg. premium</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody id="ordersBody"><tr><td colspan="8">Loading orders…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="oems-card" aria-labelledby="executionsTitle">
+          <div class="oems-card-heading"><h2 id="executionsTitle">Paper executions</h2></div>
+          <div class="tablewrap">
+            <table class="blotter-table" aria-labelledby="executionsTitle">
+              <thead><tr><th>Contract</th><th>Order</th><th>Side</th><th>Contracts</th><th>Premium per unit</th><th>Time</th></tr></thead>
+              <tbody id="executionsBody"><tr><td colspan="6">Loading executions…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+    <dialog class="order-dialog" id="orderDialog" aria-labelledby="orderActionTitle">
+      <form id="orderAction" class="ticket-form" autocomplete="off">
+        <div class="dialog-heading">
+          <h2 id="orderActionTitle"></h2>
+          <p id="orderActionContract"></p>
+        </div>
+        <div class="field" id="actionQtyField">
+          <label for="actionQty" id="actionQtyLabel">Contracts</label>
+          <input type="number" name="quantity" min="1" id="actionQty" />
+        </div>
+        <div class="field" id="actionPriceField">
+          <label for="actionPrice" id="actionPriceLabel">Premium per unit</label>
+          <input type="number" name="price" min="0.000001" max="999999.999999" step="0.000001" id="actionPrice" />
+        </div>
+        <p id="actionMessage" class="dialog-message" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="chip" id="actionClose">Close</button>
+          <button type="submit" class="go" id="actionSubmit"></button>
+        </div>
+      </form>
+    </dialog>
+  </main>
 
 </div>
 
-<script>
+<script type="module">
+import { initOems } from "/static/oems.js";
+
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { source: "yfinance", type: "call" };
+  const oems = initOems();
+  let surfaceReady = false;
+
+  function showWorkspace(path, navigate = false) {
+    const isOems = path === "/oems";
+    if (navigate && location.pathname !== path) history.pushState({}, "", path);
+    $("surfacePane").hidden = isOems;
+    $("oemsPane").hidden = !isOems;
+    $("srcBadge").hidden = isOems;
+    $("paperBadge").hidden = !isOems;
+    $("surfaceLink").toggleAttribute("aria-current", !isOems);
+    $("oemsLink").toggleAttribute("aria-current", isOems);
+    $(isOems ? "oemsLink" : "surfaceLink").setAttribute("aria-current", "page");
+    document.title = `Options Workbench · ${isOems ? "OEMS" : "Vol Surface"}`;
+    if (isOems) {
+      oems.reload();
+    } else if (!surfaceReady) {
+      loadAxes();
+      loadSources();
+      surfaceReady = true;
+    } else if ($("plot").style.display === "block") {
+      Plotly.Plots.resize($("plot"));
+    }
+  }
+
+  for (const link of [$("surfaceLink"), $("oemsLink")]) {
+    link.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      showWorkspace(link.pathname, true);
+    });
+  }
+  window.addEventListener("popstate", () => showWorkspace(location.pathname));
 
   const PRESETS = {
     yfinance: [["SPY", "S&P 500"], ["QQQ", "Nasdaq 100"], ["AAPL", "Apple"], ["NVDA", "Nvidia"], ["TSLA", "Tesla"]],
@@ -535,7 +685,7 @@
       const res = await fetch(`/api/surface?${p}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
-      render(body);
+      render(body, p.get("type"));
     } catch (err) {
       showMsg("err", err.message);
       $("stats").style.display = "none";
@@ -548,7 +698,7 @@
     }
   }
 
-  function render(d) {
+  function render(d, optionType) {
     const fig = d.figure;
     $("plot").style.display = "block";
     Plotly.react($("plot"), darkData(fig.data), darkLayout(fig.layout), {
@@ -586,6 +736,20 @@
         `<td>${fmt(row.moneyness, 3)}</td><td>${fmt(row.bid, 2)}</td><td>${fmt(row.ask, 2)}</td>` +
         `<td>${fmt(row.mid, 2)}</td><td><b>${(row.iv * 100).toFixed(1)}%</b></td>` +
         (hasFutuIv ? `<td>${row.futu_iv === null ? "–" : (row.futu_iv * 100).toFixed(1) + "%"}</td>` : "");
+      const order = document.createElement("button");
+      order.type = "button";
+      order.className = "chip";
+      order.textContent = "Order";
+      order.setAttribute("aria-label", `Paper order for ${d.ticker} ${row.expiry} ${row.K} ${optionType}`);
+      order.addEventListener("click", () => {
+        const hk = !d.ticker.startsWith("US.") && (d.source === "futu" || d.ticker.endsWith(".HK"));
+        showWorkspace("/oems", true);
+        oems.prefill({
+          market: hk ? "HK" : "US", symbol: d.ticker, expiry: row.expiry,
+          strike: row.K, option_type: optionType, bid: row.bid, ask: row.ask, mid: row.mid,
+        });
+      });
+      tr.insertCell().appendChild(order);
       tb.appendChild(tr);
     }
     $("tableCard").style.display = "block";
@@ -617,8 +781,7 @@
   renderPresets();
   renderSourceHint();
   renderAxes();
-  loadAxes();
-  loadSources();
+  showWorkspace(location.pathname);
 
   // Changing X updates the valid Y choices.
   $("axX").addEventListener("change", renderAxes);

@@ -1,0 +1,57 @@
+.oems-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.oems-blotters { display: grid; min-width: 0; gap: 14px; }
+.oems-card { min-width: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--bg-2); }
+.oems-card-heading {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 12px 14px; border-bottom: 1px solid var(--line);
+}
+.oems-card-heading h1, .oems-card-heading h2, .dialog-heading h2 {
+  color: var(--text); font-size: 15px; font-weight: 650; margin: 0;
+}
+.oems-card-heading p, .dialog-heading p { color: var(--muted); font-size: 12px; margin: 3px 0 0; }
+#paperBadge { color: var(--accent); border-color: rgba(224,163,62,.36); }
+.ticket-form {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 13px 10px;
+  align-items: start; padding: 14px;
+}
+#orderLimitField, .ticket-quote, .ticket-submit { grid-column: 1 / -1; }
+#orderSymbol { text-transform: uppercase; }
+.ticket-form input[type="date"] {
+  background: var(--bg-3); border: 1px solid var(--line); color: var(--text);
+  border-radius: 3px; color-scheme: dark; font: 13px var(--mono);
+  width: 100%; min-width: 0; padding: 7px 9px;
+}
+.ticket-form input[type="date"]:focus { outline: 1px solid var(--accent); }
+.ticket-quote { margin: 0; color: var(--muted); font: 11px/1.75 var(--mono); }
+.ticket-submit { justify-self: stretch; }
+.blotter-table td { height: 40px; }
+.blotter-table .order-contract { color: var(--text); font-weight: 600; }
+.contract-detail { color: var(--muted); font-size: 11px; display: block; font-weight: 400; }
+.order-actions { display: inline-flex; gap: 4px; }
+.order-actions .chip { padding: 3px 7px; font: 12px var(--sans); }
+.order-status { color: var(--muted); }
+.order-state-working, .order-state-partially_filled { color: var(--accent); }
+.order-state-filled, .order-buy { color: var(--good); }
+.order-sell { color: var(--bad); }
+.blotter-table .blotter-empty { padding: 20px 14px; color: var(--muted); text-align: left; }
+.oems-message, .dialog-message {
+  margin: 0; padding: 8px 11px; background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 3px; color: var(--good);
+}
+.dialog-message, .oems-message.error { color: #f3a0a0; }
+.order-dialog {
+  width: min(390px, calc(100% - 28px)); padding: 0; color: var(--text);
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 5px;
+}
+.order-dialog::backdrop { background: rgba(5, 7, 10, .75); }
+.dialog-heading, .dialog-message, .dialog-actions { grid-column: 1 / -1; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+
+@media (max-width: 900px) {
+  .oems-layout { grid-template-columns: minmax(0, 1fr); }
+}
