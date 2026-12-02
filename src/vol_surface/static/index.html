@@ -319,6 +319,12 @@
   </main>
 
   <main id="oemsPane" aria-label="Order and execution management" hidden>
+    <nav class="oems-jump" aria-label="OEMS sections">
+      <a href="#ordersTitle">Orders</a>
+      <a href="#marketTitle">Market data &amp; hedge</a>
+      <a href="#exchangeTitle">Mock exchange</a>
+      <a href="#tcaTitle">TCA</a>
+    </nav>
     <div class="oems-layout">
       <section class="oems-card order-ticket" aria-labelledby="ticketTitle">
         <div class="oems-card-heading">
@@ -376,8 +382,8 @@
           </div>
           <div class="tablewrap">
             <table class="blotter-table" aria-labelledby="ordersTitle">
-              <thead><tr><th>Contract</th><th>Order</th><th>Side</th><th>Type / limit</th><th>Filled / total</th><th>Avg. premium</th><th>Status</th><th>Actions</th></tr></thead>
-              <tbody id="ordersBody"><tr><td colspan="8">Loading orders…</td></tr></tbody>
+              <thead><tr><th>Contract</th><th>Order</th><th>Side</th><th>Type / limit</th><th>Filled / total</th><th>Avg. premium</th><th>Venue</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody id="ordersBody"><tr><td colspan="9">Loading orders…</td></tr></tbody>
             </table>
           </div>
         </section>
@@ -385,8 +391,8 @@
           <div class="oems-card-heading"><h2 id="executionsTitle">Paper executions</h2></div>
           <div class="tablewrap">
             <table class="blotter-table" aria-labelledby="executionsTitle">
-              <thead><tr><th>Contract</th><th>Order</th><th>Side</th><th>Contracts</th><th>Premium per unit</th><th>Time</th></tr></thead>
-              <tbody id="executionsBody"><tr><td colspan="6">Loading executions…</td></tr></tbody>
+              <thead><tr><th>Contract</th><th>Order</th><th>Side</th><th>Contracts</th><th>Premium per unit</th><th>Venue</th><th>Time</th></tr></thead>
+              <tbody id="executionsBody"><tr><td colspan="7">Loading executions…</td></tr></tbody>
             </table>
           </div>
         </section>
@@ -434,6 +440,93 @@
             </table>
           </div>
         </details>
+      </div>
+    </section>
+    <section class="oems-card market-card" aria-labelledby="exchangeTitle">
+      <div class="oems-card-heading">
+        <div><h2 id="exchangeTitle">Mock exchange</h2><p>Publish a bid and ask with simulated depth, then route orders from the blotter.</p></div>
+        <button class="chip" type="button" id="copyTicketContract">Use ticket contract</button>
+      </div>
+      <form id="mockBookForm" class="exchange-form" autocomplete="off">
+        <div class="exchange-fields">
+          <div class="field">
+            <label for="bookMarket">Book market</label>
+            <select id="bookMarket" name="market"><option value="US">US</option><option value="HK">HK</option></select>
+          </div>
+          <div class="field">
+            <label for="bookSymbol">Book underlying</label>
+            <input id="bookSymbol" name="symbol" type="text" maxlength="24" placeholder="SPY" required spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="bookExpiry">Book expiry</label>
+            <input id="bookExpiry" name="expiry" type="date" required />
+          </div>
+          <div class="field">
+            <label for="bookStrike">Book strike</label>
+            <input id="bookStrike" name="strike" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
+          </div>
+          <div class="field">
+            <label for="bookRight">Book option type</label>
+            <select id="bookRight" name="option_type"><option value="call">Call</option><option value="put">Put</option></select>
+          </div>
+          <div class="field">
+            <label for="bookBid">Bid</label>
+            <input id="bookBid" name="bid" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
+          </div>
+          <div class="field">
+            <label for="bookBidSize">Bid contracts</label>
+            <input id="bookBidSize" name="bid_size" type="number" min="0" max="100000" value="5" required />
+          </div>
+          <div class="field">
+            <label for="bookAsk">Ask</label>
+            <input id="bookAsk" name="ask" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
+          </div>
+          <div class="field">
+            <label for="bookAskSize">Ask contracts</label>
+            <input id="bookAskSize" name="ask_size" type="number" min="0" max="100000" value="5" required />
+          </div>
+          <div class="field">
+            <label for="bookMultiplier">Shares per contract</label>
+            <input id="bookMultiplier" name="multiplier" type="number" min="1" max="100000" value="100" required />
+          </div>
+        </div>
+        <div class="exchange-controls">
+          <button class="chip" type="button" id="seedMockBook">Use market bid and ask</button>
+          <button class="go" type="submit" id="publishMockBook">Publish book &amp; match</button>
+        </div>
+        <p id="exchangeMessage" class="oems-message" role="status" hidden></p>
+      </form>
+      <div class="tablewrap">
+        <table class="blotter-table" aria-label="Current mock books">
+          <thead><tr><th>Contract</th><th>Bid × remaining</th><th>Ask × remaining</th><th>Multiplier</th><th>Published</th><th>Actions</th></tr></thead>
+          <tbody id="mockBooks"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="oems-card market-card" aria-labelledby="tcaTitle">
+      <div class="oems-card-heading">
+        <div><h2 id="tcaTitle">Transaction cost analysis</h2><p>Slippage against the arrival midpoint. Positive values mean higher execution cost.</p></div>
+      </div>
+      <div class="tca-controls">
+        <div class="field">
+          <label for="tcaMarket">TCA market</label>
+          <select id="tcaMarket"><option value="">All markets</option><option value="US">US</option><option value="HK">HK</option></select>
+        </div>
+        <div class="field">
+          <label for="tcaVenue">TCA venue</label>
+          <select id="tcaVenue">
+            <option value="">All venues</option><option value="mock_exchange">Mock exchange</option>
+            <option value="paper_hedge">Paper stock hedge</option><option value="manual">Manual</option>
+          </select>
+        </div>
+        <button class="chip" type="button" id="refreshTca">Refresh TCA</button>
+      </div>
+      <div id="tcaSummary" class="tca-summary" aria-live="polite"></div>
+      <div class="tablewrap">
+        <table class="blotter-table" aria-label="Execution slippage">
+          <thead><tr><th>Contract</th><th>Venue</th><th>Side</th><th>Qty</th><th>Fill price</th><th>Arrival mid</th><th>Slippage bps</th><th>Slippage cost</th><th>Filled at</th></tr></thead>
+          <tbody id="tcaFills"></tbody>
+        </table>
       </div>
     </section>
     <dialog class="order-dialog" id="orderDialog" aria-labelledby="orderActionTitle">

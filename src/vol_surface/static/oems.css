@@ -21,12 +21,12 @@
 }
 #orderLimitField, .ticket-quote, .ticket-submit { grid-column: 1 / -1; }
 #orderSymbol { text-transform: uppercase; }
-.ticket-form input[type="date"] {
+:is(.ticket-form, .exchange-fields) input[type="date"] {
   background: var(--bg-3); border: 1px solid var(--line); color: var(--text);
   border-radius: 3px; color-scheme: dark; font: 13px var(--mono);
   width: 100%; min-width: 0; padding: 7px 9px;
 }
-.ticket-form input[type="date"]:focus { outline: 1px solid var(--accent); }
+:is(.ticket-form, .exchange-fields) input[type="date"]:focus { outline: 1px solid var(--accent); }
 .ticket-quote { margin: 0; color: var(--muted); font: 11px/1.75 var(--mono); }
 .ticket-submit { justify-self: stretch; }
 .blotter-table td { height: 40px; }
@@ -67,6 +67,21 @@
 .hedge-result p { margin: 0; font-family: var(--mono); }
 #hedgeExposure { color: var(--muted); }
 #hedgeSuggestion { color: var(--accent); }
+.oems-jump { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 12px; }
+.oems-jump a { color: var(--muted); text-decoration: none; padding: 3px 0; }
+.oems-jump a:hover { color: var(--accent); }
+.exchange-form { display: grid; align-items: stretch; gap: 12px; padding: 12px 14px; }
+.exchange-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; }
+.exchange-controls, .tca-controls { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: end; }
+.exchange-controls .chip, .tca-controls .chip { min-height: 32px; }
+.tca-controls, .tca-summary { padding: 12px 14px; }
+.tca-summary {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--muted);
+  border-top: 1px solid var(--line-soft);
+}
+.tca-summary p { margin: 0; }
+.slippage-positive { color: var(--bad); }
+.slippage-negative { color: var(--good); }
 
 @media (max-width: 900px) {
   .oems-layout { grid-template-columns: minmax(0, 1fr); }

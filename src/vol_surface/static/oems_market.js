@@ -46,7 +46,7 @@ function emptyRow(table, columns, text) {
   cell.textContent = text;
 }
 
-export function initMarket(request) {
+export function initMarket(request, onHedgeRecorded) {
   let preview;
   let previewTimer;
   let previewVersion = 0;
@@ -174,7 +174,7 @@ export function initMarket(request) {
         $("hedgeLedger").closest("details").open = true;
         message(`Recorded ${signed.format(fill.shares)} shares of ${fill.symbol} at ${fill.price} ${fill.currency}.`);
       }
-      await reloadLedger();
+      await Promise.all([reloadLedger(), onHedgeRecorded()]);
     } catch (error) {
       if (version !== previewVersion) return;
       if (error.cause === 409) invalidatePreview();

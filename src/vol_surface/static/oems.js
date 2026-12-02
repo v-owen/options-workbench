@@ -1,4 +1,5 @@
 import { initMarket, optionSnapshot, priceFor, quoteLine } from "/static/oems_market.js";
+import { initExecution, venueLabel } from "/static/oems_execution.js";
 
 const $ = (id) => document.getElementById(id);
 const statuses = {
@@ -8,7 +9,7 @@ const statuses = {
   cancelled: "Cancelled",
   expired: "Expired",
 };
-const actionLabels = { fill: "Record fill", amend: "Amend", cancel: "Cancel order" };
+const actionLabels = { fill: "Record fill", amend: "Amend", cancel: "Cancel order", route: "Route to mock exchange" };
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
 async function request(path, method = "GET", data) {
@@ -88,7 +89,14 @@ export function initOems() {
   let action;
   let attemptedTicket;
   let loadCount = 0;
-  const market = initMarket(request);
+  const market = initMarket(request, () => execution.reloadTca());
+  const execution = initExecution({
+    request, newOrderId, ticketContract,
+    onBookPublished: () => {
+      market.invalidatePreview();
+      return reload();
+    },
+  });
 
   function ticketContract() {
     return {
@@ -167,8 +175,8 @@ export function initOems() {
     executionsBody.replaceChildren();
     const working = orders.filter((order) => order.remaining_quantity > 0).length;
     $("orderSummary").textContent = `${working} working · ${orders.length} total`;
-    if (!orders.length) emptyRow(ordersBody, 8, "No paper orders yet.");
-    if (!executions.length) emptyRow(executionsBody, 6, "Recorded fills appear here.");
+    if (!orders.length) emptyRow(ordersBody, 9, "No paper orders yet.");
+    if (!executions.length) emptyRow(executionsBody, 7, "Recorded fills appear here.");
 
     for (const order of orders) {
       const row = ordersBody.insertRow();
@@ -178,6 +186,7 @@ export function initOems() {
       row.insertCell().textContent = order.limit_price === null ? "Market" : premium(order.limit_price, order.currency);
       row.insertCell().textContent = `${order.filled_quantity} / ${order.quantity}`;
       row.insertCell().textContent = premium(order.average_fill_price, order.currency);
+      row.insertCell().textContent = venueLabel(order.venue);
       const status = row.insertCell();
       status.className = `order-status order-state-${order.status}`;
       status.textContent = statuses[order.status];
@@ -185,12 +194,20 @@ export function initOems() {
       if (order.remaining_quantity === 0) continue;
       const group = document.createElement("div");
       group.className = "order-actions";
-      for (const [kind, label] of [["fill", "Fill"], ["amend", "Amend"], ["cancel", "Cancel"]]) {
+      const commands = [["book", "Book"], ["amend", "Amend"], ["cancel", "Cancel"]];
+      if (order.venue === "manual") commands.unshift(["fill", "Fill"], ["route", "Route"]);
+      for (const [kind, label] of commands) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "chip";
         button.textContent = label;
-        button.addEventListener("click", () => openAction(kind, order));
+        button.addEventListener("click", () => {
+          if (kind === "book") {
+            execution.setContract(order, true);
+          } else {
+            openAction(kind, order);
+          }
+        });
         group.append(button);
       }
       actions.append(group);
@@ -203,6 +220,7 @@ export function initOems() {
       sideCell(row, fill);
       row.insertCell().textContent = fill.quantity;
       row.insertCell().textContent = premium(fill.price, fill.currency);
+      row.insertCell().textContent = venueLabel(fill.venue);
       row.insertCell().textContent = timeFormat.format(new Date(fill.executed_at));
     }
   }
@@ -258,12 +276,19 @@ export function initOems() {
         await request(base, "PATCH", {
           ...data, quantity: $("actionQty").valueAsNumber, limit_price: $("actionPrice").value || null,
         });
+        if (order.venue === "mock_exchange") market.invalidatePreview();
+      } else if (kind === "route") {
+        await request(`${base}/route/mock`, "POST", data);
+        market.invalidatePreview();
       } else {
         await request(`${base}/cancel`, "POST", data);
       }
       dialog.close();
-      message(notice, { fill: "Paper fill recorded.", amend: "Paper order amended.", cancel: "Paper order cancelled." }[kind]);
-      await reload();
+      message(notice, {
+        fill: "Paper fill recorded.", amend: "Paper order amended.", cancel: "Paper order cancelled.",
+        route: "Paper order routed to the mock exchange.",
+      }[kind]);
+      await Promise.all([reload(), execution.reload()]);
     } catch (error) {
       message(actionNotice, error.message, true);
       if (error.cause === 409) await reload();
@@ -332,5 +357,5 @@ export function initOems() {
     $(id).addEventListener("input", () => { $("ticketQuote").hidden = true; });
   }
   updateLimitControl();
-  return { reload: () => Promise.all([reload(), market.reloadLedger()]), prefill };
+  return { reload: () => Promise.all([reload(), market.reloadLedger(), execution.reload()]), prefill };
 }

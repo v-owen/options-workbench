@@ -117,6 +117,34 @@ The simulator records orders and fills locally.
 
 [futu-snapshot]: https://openapi.futunn.com/futu-api-doc/en/quote/get-market-snapshot.html
 
+### Mock exchange
+
+1. Submit a paper order, then select **Book** on its blotter row to open the
+   matching contract in **Mock exchange**.
+2. Enter a bid, ask, available contracts on each side, and the multiplier.
+   **Use market bid and ask** can seed prices from a provider snapshot.
+3. Select **Publish book & match**, then **Route** on the order. A buy uses
+   the mock ask and a sell uses the mock bid. Orders compete for each side's
+   remaining depth by price and then route time.
+4. Publish an updated book to match queued limit orders. Market orders fill
+   against available depth and cancel any remainder immediately. Increasing
+   quantity or changing the limit gives a routed order a new queue position.
+
+Book updates and executions are recorded together in SQLite. The mock exchange
+uses one simulated bid and ask per contract. Publishing a new book replaces
+the previous displayed depth. Orders and fills stay in the local paper blotter.
+
+### Transaction cost analysis
+
+**TCA** compares each mock fill with its order's bid/ask midpoint at routing.
+Stock hedges use the two-sided midpoint captured in their preview. Manual fills
+and older rows without a captured benchmark appear with an empty slippage value.
+
+For buys, slippage is the fill price minus the midpoint. For sells, it is the
+midpoint minus the fill price. Positive slippage means higher cost. The report
+shows basis points, currency cost after applying the contract multiplier, and
+notional-weighted totals for USD and HKD. Filter by market or venue.
+
 Each installation stores its paper blotter in
 `~/.local/share/options-workbench/oems.sqlite3`. Set `WORKBENCH_DB` to choose
 another location. Docker Compose stores the database in a named volume.
@@ -191,6 +219,8 @@ src/vol_surface/service.py     shared yfinance/futu dispatch for CLI + web
 src/vol_surface/web.py         FastAPI backend
 src/vol_surface/oems.py        local paper orders and executions
 src/vol_surface/market_data.py Yahoo Finance and Futu snapshots for paper trading
+src/vol_surface/mock_exchange.py mock book matching and execution
+src/vol_surface/tca.py         benchmarked slippage report
 src/vol_surface/static/        single-page UI
 src/vol_surface/__init__.py    public API + CLI entry point
 tests/                         pytest suite (pricing, Futu, web)
