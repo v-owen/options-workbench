@@ -16,10 +16,10 @@ from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import mock_exchange, portfolio, tca
+from . import mock_exchange, portfolio, replay, tca
 from .market_data import (
     MARKET_CURRENCY,
     MARKET_ZONE,
@@ -383,6 +383,11 @@ def positions_report(marks: portfolio.MarkMode = "local"):
     with _database() as db:
         inventory = portfolio.read_inventory(db, SCALE)
     return portfolio.report(inventory, marks, load=market_snapshot)
+
+
+@router.get("/replay")
+def hedge_replay(band: Annotated[int, Query(ge=1, le=1000)] = 100):
+    return replay.run(band)
 
 
 @router.post("/exchange/books", status_code=201)
