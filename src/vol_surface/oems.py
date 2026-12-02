@@ -3,20 +3,28 @@
 from __future__ import annotations
 
 import os
-import re
 import sqlite3
 from contextlib import closing, contextmanager
+from dataclasses import asdict
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .live_futu import normalize_code
+from .market_data import (
+    MARKET_CURRENCY,
+    MARKET_ZONE,
+    Contract,
+    Market,
+    OptionType,
+    Snapshot,
+    market_snapshot,
+    normalize_symbol,
+)
 
 router = APIRouter(prefix="/api/oems", tags=["paper OEMS"])
 
@@ -24,8 +32,6 @@ Price = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=6)]
 Quantity = Annotated[int, Field(ge=1, le=100_000, strict=True)]
 Revision = Annotated[int, Field(ge=1, strict=True)]
 SCALE = 1_000_000
-MARKET_ZONE = {"US": ZoneInfo("America/New_York"), "HK": ZoneInfo("Asia/Hong_Kong")}
-MARKET_CURRENCY = {"US": "USD", "HK": "HKD"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS orders (
@@ -57,33 +63,36 @@ CREATE TABLE IF NOT EXISTS executions (
 """
 
 
+class Instrument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    market: Market
+    symbol: Annotated[str, Field(min_length=1, max_length=24)]
+
+    @model_validator(mode="after")
+    def normalize(self) -> Instrument:
+        self.symbol = normalize_symbol(self.market, self.symbol)
+        return self
+
+
+class OptionInstrument(Instrument):
+    expiry: date
+    strike: Price
+    option_type: OptionType
+
+
 class OrderTerms(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quantity: Quantity
     limit_price: Price | None = None
 
 
-class NewOrder(OrderTerms):
+class NewOrder(OrderTerms, OptionInstrument):
     id: UUID
-    market: Literal["US", "HK"]
-    symbol: Annotated[str, Field(min_length=1, max_length=24)]
-    expiry: date
-    strike: Price
-    option_type: Literal["call", "put"]
     side: Literal["buy", "sell"]
     order_type: Literal["limit", "market"]
 
     @model_validator(mode="after")
     def validate_order(self) -> NewOrder:
-        self.symbol = self.symbol.strip().upper()
-        if self.market == "HK":
-            if not re.fullmatch(r"(?:HK\.)?\d{1,5}(?:\.HK)?", self.symbol, re.ASCII):
-                raise ValueError("Enter a numeric HK ticker, such as 00700.")
-            self.symbol = normalize_code(self.symbol.removeprefix("HK."))[3:]
-        else:
-            self.symbol = self.symbol.removeprefix("US.")
-            if not re.fullmatch(r"[A-Z][A-Z0-9.-]{0,14}", self.symbol):
-                raise ValueError("Enter a US ticker, such as SPY.")
         _check_limit(self.order_type, self.limit_price)
         return self
 
@@ -212,7 +221,7 @@ def submit_order(request: NewOrder):
     with _database(write=True) as db:
         existing = db.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
         if existing is not None:
-            if existing["original_request"] != original:
+            if NewOrder.model_validate_json(existing["original_request"]) != request:
                 raise HTTPException(409, "This order ID already belongs to a different ticket.")
             return _order_payload(existing)
         if _expired(request.market, expiry):
@@ -279,3 +288,47 @@ def cancel_order(order_id: UUID, request: OrderRevision):
             WHERE id = ?
         """, (_now(), str(order_id)))
         return _order_payload(_find_order(db, order_id))
+
+
+def _get_snapshot(instrument: Instrument, contracts=()) -> Snapshot:
+    try:
+        return market_snapshot(instrument.market, instrument.symbol, contracts)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ImportError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except (ConnectionError, RuntimeError) as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"Market data request failed ({type(exc).__name__}).") from exc
+
+
+def _snapshot_payload(instrument: Instrument, snapshot: Snapshot) -> dict:
+    return {
+        "market": instrument.market,
+        "symbol": instrument.symbol,
+        "currency": MARKET_CURRENCY[instrument.market],
+        "source": snapshot.source,
+        "fetched_at": snapshot.fetched_at.isoformat(),
+        "underlying": asdict(snapshot.underlying),
+    }
+
+
+@router.post("/market")
+def underlying_quote(request: Instrument):
+    return _snapshot_payload(request, _get_snapshot(request))
+
+
+@router.post("/market/option")
+def option_quote(request: OptionInstrument):
+    contract = Contract(request.expiry, request.strike, request.option_type)
+    if _expired(request.market, request.expiry.isoformat()):
+        raise HTTPException(422, "This option has expired.")
+    snapshot = _get_snapshot(request, (contract,))
+    option = snapshot.options.get(contract)
+    if option is None:
+        raise HTTPException(422, "The provider returned no unique quote for this contract.")
+    return {
+        **_snapshot_payload(request, snapshot),
+        "option": asdict(option),
+    }

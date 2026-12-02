@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+import json
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -81,6 +82,14 @@ def test_ticket_retry_returns_same_order_after_an_amendment(client, ticket):
     assert client.post("/api/oems/orders", json=ticket).json() == changed.json()
     assert client.post("/api/oems/orders", json={**ticket, "quantity": 9}).status_code == 409
     assert len(client.get("/api/oems/blotter").json()["orders"]) == 1
+
+
+def test_order_retry_accepts_a_ticket_stored_by_the_previous_version(client, ticket):
+    created = client.post("/api/oems/orders", json=ticket)
+    assert created.status_code == 201
+    with oems._database(write=True) as db:
+        db.execute("UPDATE orders SET original_request = ?", (json.dumps(ticket, sort_keys=True),))
+    assert client.post("/api/oems/orders", json=ticket).json() == created.json()
 
 
 @pytest.mark.parametrize(("side", "rejected_price"), [("buy", "2.51"), ("sell", "2.49")])
