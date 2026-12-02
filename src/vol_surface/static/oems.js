@@ -12,7 +12,7 @@ const statuses = {
 const actionLabels = { fill: "Record fill", amend: "Amend", cancel: "Cancel order", route: "Route to mock exchange" };
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
-async function request(path, method = "GET", data) {
+export async function request(path, method = "GET", data) {
   const response = await fetch(`/api/oems${path}`, data ? {
     method,
     headers: { "Content-Type": "application/json" },

@@ -207,6 +207,7 @@
     <nav class="workbench-nav" aria-label="Workspace">
       <a href="/" id="surfaceLink" aria-current="page">Vol Surface</a>
       <a href="/oems" id="oemsLink">OEMS</a>
+      <a href="/portfolio" id="riskLink">Risk &amp; P&amp;L</a>
     </nav>
     <div class="spacer"></div>
     <div id="srcBadge" class="badge">checking sources…</div>
@@ -554,30 +555,101 @@
     </dialog>
   </main>
 
+  <main id="riskPane" aria-label="Risk and P&L" hidden>
+    <section class="oems-card" aria-labelledby="positionsTitle">
+      <div class="oems-card-heading">
+        <div><h1 id="positionsTitle">Positions and P&amp;L</h1><p>Average-cost accounting for paper fills, before fees.</p></div>
+      </div>
+      <form id="positionControls" class="risk-controls">
+        <div class="field">
+          <label for="positionMarks">Marks</label>
+          <select id="positionMarks">
+            <option value="local">Mock books and saved hedge quotes</option>
+            <option value="market">Market snapshots</option>
+          </select>
+        </div>
+        <button class="chip" type="submit" id="refreshPositions">Refresh positions</button>
+      </form>
+      <div id="positionSummary" class="tca-summary" aria-live="polite"></div>
+      <div class="tablewrap">
+        <table class="blotter-table" aria-labelledby="positionsTitle">
+          <thead><tr><th>Instrument</th><th>Position</th><th>Multiplier</th><th>Average cost</th><th>Mark</th><th>Source / time</th><th>Realized</th><th>Unrealized</th><th>Status</th></tr></thead>
+          <tbody id="positionRows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="oems-card market-card" aria-labelledby="replayTitle">
+      <div class="oems-card-heading">
+        <div><h2 id="replayTitle">Desk replay · Short SPY calls</h2><p id="replayAssumptions"></p></div>
+      </div>
+      <form id="replayControls" class="risk-controls">
+        <div class="field">
+          <label for="replayBand">Hedge band (shares)</label>
+          <input id="replayBand" type="number" min="1" max="1000" value="100" required />
+        </div>
+        <button class="go" type="submit" id="runReplay">Run replay</button>
+      </form>
+      <p id="replayMessage" class="oems-message risk-message" role="status" hidden></p>
+      <div id="replayResults" hidden>
+        <div class="tablewrap">
+          <table class="blotter-table" aria-label="Hedge policy comparison">
+            <thead><tr><th>Hedge policy</th><th>Ending P&amp;L</th><th>Worst drawdown</th><th>Hedges</th><th>Shares traded</th><th>Execution costs</th><th>Closing delta</th></tr></thead>
+            <tbody id="replaySummary"></tbody>
+          </table>
+        </div>
+        <div id="replayChart" class="replay-chart" aria-label="Chart of cumulative marked P&L by hedge policy"></div>
+        <div class="risk-controls replay-review">
+          <div class="field">
+            <label for="replayPolicy">Review hedge policy</label>
+            <select id="replayPolicy"><option value="immediate">Immediate</option><option value="band">Hedge band</option></select>
+          </div>
+          <div class="field">
+            <label for="replayStep">Explain P&amp;L at</label>
+            <select id="replayStep"></select>
+          </div>
+        </div>
+        <div id="replayExplain" class="tca-summary" aria-live="polite"></div>
+        <div class="tablewrap">
+          <table class="blotter-table" aria-label="Replay timeline">
+            <thead><tr><th>US market time</th><th>Event</th><th>Spot</th><th>IV</th><th>Call delta</th><th>Net delta before</th><th>Stock hedge</th><th>Net delta after</th><th>Marked P&amp;L</th></tr></thead>
+            <tbody id="replayRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
 </div>
 
 <script type="module">
-import { initOems } from "/static/oems.js";
+import { initOems, request } from "/static/oems.js";
+import { initRisk } from "/static/risk.js";
 
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { source: "yfinance", type: "call" };
   const oems = initOems();
+  const risk = initRisk(request);
+  const workspaces = {
+    "/": { pane: "surfacePane", link: "surfaceLink", title: "Vol Surface" },
+    "/oems": { pane: "oemsPane", link: "oemsLink", title: "OEMS", open: oems.reload },
+    "/portfolio": { pane: "riskPane", link: "riskLink", title: "Risk & P&L", open: risk.open },
+  };
   let surfaceReady = false;
 
   function showWorkspace(path, navigate = false) {
-    const isOems = path === "/oems";
+    const workspace = workspaces[path] ?? workspaces["/"];
     if (navigate && location.pathname !== path) history.pushState({}, "", path);
-    $("surfacePane").hidden = isOems;
-    $("oemsPane").hidden = !isOems;
-    $("srcBadge").hidden = isOems;
-    $("paperBadge").hidden = !isOems;
-    $("surfaceLink").toggleAttribute("aria-current", !isOems);
-    $("oemsLink").toggleAttribute("aria-current", isOems);
-    $(isOems ? "oemsLink" : "surfaceLink").setAttribute("aria-current", "page");
-    document.title = `Options Workbench · ${isOems ? "OEMS" : "Vol Surface"}`;
-    if (isOems) {
-      oems.reload();
+    for (const view of Object.values(workspaces)) {
+      $(view.pane).hidden = view !== workspace;
+      $(view.link).removeAttribute("aria-current");
+    }
+    $(workspace.link).setAttribute("aria-current", "page");
+    $("srcBadge").hidden = workspace.pane !== "surfacePane";
+    $("paperBadge").hidden = workspace.pane === "surfacePane";
+    document.title = `Options Workbench · ${workspace.title}`;
+    if (workspace.open) {
+      workspace.open();
     } else if (!surfaceReady) {
       loadAxes();
       loadSources();
@@ -587,7 +659,8 @@ import { initOems } from "/static/oems.js";
     }
   }
 
-  for (const link of [$("surfaceLink"), $("oemsLink")]) {
+  for (const view of Object.values(workspaces)) {
+    const link = $(view.link);
     link.addEventListener("click", (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();

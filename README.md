@@ -145,6 +145,36 @@ midpoint minus the fill price. Positive slippage means higher cost. The report
 shows basis points, currency cost after applying the contract multiplier, and
 notional-weighted totals for USD and HKD. Filter by market or venue.
 
+## Risk and P&L
+
+**Risk & P&L** builds positions from option fills and recorded stock hedges.
+It uses weighted average cost, realizes P&L on closing quantity, and resets
+the average to the reversing fill price when a trade flips the position.
+This is gross trade P&L in native currency. The report shows USD and HKD
+separately, with coverage for available marks and realized P&L.
+
+**Mock books and saved hedge quotes** uses the latest mock midpoint per
+contract and the last two-sided quote saved with each stock hedge. **Market
+snapshots** requests provider marks and displays the midpoint or the last
+price as a fallback. Marks show their source and timestamp. Options use the
+multiplier from their mock book or the matching market contract. Missing
+marks and multipliers leave the affected P&L blank. A position past its
+expiry is flagged for settlement.
+
+### Interview replay
+
+Open **Desk replay · Short SPY calls** in Risk & P&L. You sell 10 calls to a
+client and hedge the opening delta with 550 shares. The first rally raises
+the call delta from about 0.55 to 0.62. The immediate policy buys another 70
+shares, while the 100-share band waits. Change the band and rerun to compare
+marked P&L, worst drawdown, hedge turnover, execution costs, and closing delta.
+
+Select a hedge policy and checkpoint to explain its P&L change. Delta,
+gamma, vega, and theta use the previous checkpoint's Greeks. The residual
+reconciles them to full repricing, with the client spread and stock hedge
+costs shown separately. The replay uses a synthetic intraday tape and
+leaves paper orders and fills untouched.
+
 Each installation stores its paper blotter in
 `~/.local/share/options-workbench/oems.sqlite3`. Set `WORKBENCH_DB` to choose
 another location. Docker Compose stores the database in a named volume.
@@ -221,6 +251,8 @@ src/vol_surface/oems.py        local paper orders and executions
 src/vol_surface/market_data.py Yahoo Finance and Futu snapshots for paper trading
 src/vol_surface/mock_exchange.py mock book matching and execution
 src/vol_surface/tca.py         benchmarked slippage report
+src/vol_surface/portfolio.py   weighted average-cost positions and P&L
+src/vol_surface/replay.py      deterministic delta-hedge replay
 src/vol_surface/static/        single-page UI
 src/vol_surface/__init__.py    public API + CLI entry point
 tests/                         pytest suite (pricing, Futu, web)

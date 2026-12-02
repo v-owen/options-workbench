@@ -67,6 +67,17 @@
 .hedge-result p { margin: 0; font-family: var(--mono); }
 #hedgeExposure { color: var(--muted); }
 #hedgeSuggestion { color: var(--accent); }
+.risk-controls {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: end;
+  gap: 8px 14px; padding: 12px 14px;
+}
+.risk-controls .chip { min-height: 32px; }
+.risk-controls #replayBand { width: 144px; }
+.risk-message { margin: 0 14px 12px; }
+.replay-chart { width: 100%; height: 258px; border-bottom: 1px solid var(--line-soft); }
+.replay-review { border-bottom: 1px solid var(--line-soft); }
+#replayExplain { border-top: 0; }
+.position-pending { color: var(--accent); }
 .oems-jump { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 12px; }
 .oems-jump a { color: var(--muted); text-decoration: none; padding: 3px 0; }
 .oems-jump a:hover { color: var(--accent); }

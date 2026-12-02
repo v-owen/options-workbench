@@ -292,6 +292,7 @@ def _futu_status() -> tuple[bool, str]:
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/oems", response_class=HTMLResponse)
+@app.get("/portfolio", response_class=HTMLResponse)
 def index() -> HTMLResponse:
     return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
