@@ -90,8 +90,8 @@ with `uv sync --extra futu` plus the host's SSH tunnel and OpenD.
 4. Use **Amend** to change the total quantity or the limit on a working order.
    **Cancel** closes the unfilled remainder and preserves recorded executions.
 
-Market and limit orders stay working until manually filled, cancelled, or past
-the contract's expiry date. Prices are option premiums per unit in USD or HKD.
+Manual orders stay working until filled, cancelled, or past the contract's
+expiry date. Prices are option premiums per unit in USD or HKD.
 The simulator records orders and fills locally.
 
 ### Market data and delta hedging
