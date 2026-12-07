@@ -14,8 +14,8 @@ function markText(value) {
 }
 
 function pnlColor(element, value) {
-  element.classList.toggle("order-buy", Number(value) > 0);
-  element.classList.toggle("order-sell", Number(value) < 0);
+  element.classList.toggle("pnl-positive", Number(value) > 0);
+  element.classList.toggle("pnl-negative", Number(value) < 0);
 }
 
 function cells(table, values) {
@@ -89,16 +89,16 @@ function showReplayChart(replay) {
     name: label(policy, replay),
     x: replay.path.map((mark) => mark.time),
     y: replay.strategies[policy].steps.map((step) => step.pnl),
-    marker: { color: index ? "#6ea8df" : "#e0a33e" },
+    marker: { color: index ? "#63a8ff" : "#e2a13b" },
     hovertemplate: "%{x} · %{y:,.2f} USD<extra>%{fullData.name}</extra>",
   }));
   Plotly.react(chart, data, {
     margin: { l: 62, r: 23, t: 30, b: 30 },
     paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
-    font: { color: "#8a93a2" },
+    font: { color: "#8e98a5" },
     legend: { orientation: "h", y: 1.17 },
-    xaxis: { type: "category", gridcolor: "#232a35" },
-    yaxis: { title: { text: "P&L (USD)" }, gridcolor: "#232a35", zerolinecolor: "#5a6472" },
+    xaxis: { type: "category", gridcolor: "#2b3440" },
+    yaxis: { title: { text: "P&L (USD)" }, gridcolor: "#2b3440", zerolinecolor: "#65707e" },
   }, { displayModeBar: false, responsive: true });
 }
 
