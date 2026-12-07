@@ -1477,6 +1477,56 @@ wheels = [
 ]
 
 [[package]]
+name = "options-workbench"
+version = "0.3.0"
+source = { editable = "." }
+dependencies = [
+    { name = "fastapi" },
+    { name = "jupyterlab" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "plotly" },
+    { name = "py-vollib" },
+    { name = "pydantic" },
+    { name = "quantlib" },
+    { name = "scipy" },
+    { name = "uvicorn", extra = ["standard"] },
+    { name = "vollib" },
+    { name = "yfinance" },
+]
+
+[package.optional-dependencies]
+futu = [
+    { name = "futu-api" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.165.0" },
+    { name = "futu-api", marker = "extra == 'futu'", specifier = ">=10.12.7208" },
+    { name = "jupyterlab", specifier = ">=4.6.6" },
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "pandas", specifier = ">=3.1.1" },
+    { name = "plotly", specifier = ">=7.2.0" },
+    { name = "py-vollib", specifier = ">=1.0.12" },
+    { name = "pydantic", specifier = ">=2" },
+    { name = "quantlib", specifier = ">=1.44" },
+    { name = "scipy", specifier = ">=1.18.1" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },
+    { name = "vollib", specifier = ">=1.0.11" },
+    { name = "yfinance", specifier = ">=1.8.0" },
+]
+provides-extras = ["futu"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
 name = "packaging"
 version = "26.4"
 source = { registry = "https://pypi.org/simple" }
@@ -2649,56 +2699,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/f5/62/25dcaa6b7e7b48f82ce633854ce96597ab768f9650931f4f86c572de392c/uvloop-0.23.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:378188efbb1524f2219d05246a3e1e5907217848d2882144dff59585f1b81d55", size = 4421324, upload-time = "2026-10-01T03:16:40.488Z" },
     { url = "https://files.pythonhosted.org/packages/05/46/04628239b43dcef703af314202a3307d6060918e2d76aa86c5b1188f5551/uvloop-0.23.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:4b8e207c67d207a8608fec57e116511030af3495dc0109b8c333cf9cb412b16f", size = 4462501, upload-time = "2026-10-01T03:16:42.359Z" },
 ]
-
-[[package]]
-name = "options-workbench"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "fastapi" },
-    { name = "jupyterlab" },
-    { name = "numpy" },
-    { name = "pandas" },
-    { name = "plotly" },
-    { name = "py-vollib" },
-    { name = "pydantic" },
-    { name = "quantlib" },
-    { name = "scipy" },
-    { name = "uvicorn", extra = ["standard"] },
-    { name = "vollib" },
-    { name = "yfinance" },
-]
-
-[package.optional-dependencies]
-futu = [
-    { name = "futu-api" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastapi", specifier = ">=0.165.0" },
-    { name = "futu-api", marker = "extra == 'futu'", specifier = ">=10.12.7208" },
-    { name = "jupyterlab", specifier = ">=4.6.6" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "pandas", specifier = ">=3.1.1" },
-    { name = "plotly", specifier = ">=7.2.0" },
-    { name = "py-vollib", specifier = ">=1.0.12" },
-    { name = "pydantic", specifier = ">=2" },
-    { name = "quantlib", specifier = ">=1.44" },
-    { name = "scipy", specifier = ">=1.18.1" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.55.0" },
-    { name = "vollib", specifier = ">=1.0.11" },
-    { name = "yfinance", specifier = ">=1.8.0" },
-]
-provides-extras = ["futu"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "vollib"

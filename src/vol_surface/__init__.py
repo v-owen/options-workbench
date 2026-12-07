@@ -1,4 +1,4 @@
-"""Local options / volatility-surface stack.
+"""Options Workbench public Python API.
 
 Public API re-exported from :mod:`vol_surface.core` and
 :mod:`vol_surface.live_futu`.

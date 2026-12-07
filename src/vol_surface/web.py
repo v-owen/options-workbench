@@ -1,4 +1,4 @@
-"""Local web UI for the vol-surface stack.
+"""Web application for Options Workbench.
 
 One page, one ticker box. The backend exposes the surface builders over HTTP and
 hands the browser a ready-to-render plotly figure.
@@ -44,7 +44,12 @@ STATIC_DIR = Path(__file__).parent / "static"
 CACHE_TTL = 90.0
 CACHE_MAX = 32
 
-app = FastAPI(title="Options Workbench", docs_url="/api/docs")
+app = FastAPI(
+    title="Options Workbench",
+    description="Local options analytics and paper-trading tools.",
+    version="0.3.0",
+    docs_url="/api/docs",
+)
 app.include_router(oems_router)
 
 # One build at a time: the Futu quota is per-account, not per-connection.

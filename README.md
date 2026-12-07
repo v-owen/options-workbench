@@ -1,10 +1,40 @@
 # Options Workbench
 
-**Vol Surface** builds interactive 3D implied-volatility surfaces from option
-chains. **OEMS** is a local paper order and execution workspace. Switch between
-them from the top navigation.
+A local app for looking at option chains, plotting implied volatility, and
+trying out paper trades. It began as a vol-surface script and grew as I added
+an order blotter, a small matching engine, TCA, and P&L.
 
-Two data sources, one pricing engine:
+It reads delayed US data from Yahoo Finance and live HK data from Futu OpenD.
+Nothing is sent to a broker; orders and fills are stored in a local SQLite
+database.
+
+| Part | What it does |
+|---|---|
+| **Vol Surface** | Black–Scholes pricing, implied-volatility inversion, Greeks, sparse-surface interpolation, and 3D plots |
+| **OEMS** | Order entry, partial fills, amendments, cancellation, optimistic concurrency, and a SQLite blotter |
+| **Mock Exchange** | Price-time priority, finite book depth, market/limit routing, and queue resets |
+| **TCA** | Arrival-mid benchmarks, side-aware slippage, basis-point and currency-cost attribution |
+| **Risk & P&L** | Average-cost positions, realized and unrealized P&L, mark sources, delta hedges, and expiry flags |
+| **Desk Replay** | Two hedge policies, Greek P&L attribution, hedge turnover, and drawdown |
+
+## How the pieces fit together
+
+```mermaid
+flowchart LR
+    YF["Yahoo Finance · US delayed"] --> MD["Market-data adapters"]
+    FUTU["Futu OpenD · HK live"] --> MD
+    MD --> PRICER["Pricing, Greeks & IV engine"]
+    PRICER --> SURFACE["Vol-surface analytics"]
+    SURFACE --> OEMS["Paper OEMS"]
+    MD --> OEMS
+    OEMS --> EXCHANGE["Mock exchange"]
+    EXCHANGE --> TCA["Execution & TCA"]
+    EXCHANGE --> RISK["Positions, risk & P&L"]
+    MD --> RISK
+    REPLAY["Synthetic desk replay"] --> RISK
+```
+
+Market data comes from two sources:
 
 - `yfinance` — US chains, ~15 min delayed, free, no setup.
 - `futu` — live HK chains with the broker's own IV and Greeks, pulled from
@@ -13,6 +43,11 @@ Two data sources, one pricing engine:
 Pricing and IV inversion use a vectorized numpy Black-Scholes solver; `vollib`
 and QuantLib are there for cross-checks. `plotly` draws the surface.
 
+FastAPI serves the API and the plain JavaScript UI. SQLite stores orders,
+fills, mock books, and stock hedges. Surface requests are cached so two browser
+tabs do not exhaust Futu's option-chain quota. The Futu dependency is optional,
+and the test suite currently contains 88 tests.
+
 ## Install
 
 ```bash
@@ -20,9 +55,7 @@ uv sync                 # web UI + yfinance: no Futu account or OpenD needed
 uv sync --extra futu    # optional: add the live HK source via Futu OpenD
 ```
 
-The Futu SDK is an optional extra. A fresh clone can start the web UI and build
-`yfinance` surfaces without installing `futu-api`; the `futu` source then shows
-as unavailable in the UI.
+You only need `futu-api` for live HK data. Everything else runs without it.
 
 ## Tests
 

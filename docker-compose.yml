@@ -1,5 +1,5 @@
 services:
-  vol-surface:
+  options-workbench:
     build: .
     image: options-workbench:latest
     ports:

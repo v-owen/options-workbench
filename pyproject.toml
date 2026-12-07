@@ -1,7 +1,7 @@
 [project]
 name = "options-workbench"
-version = "0.1.0"
-description = "Options analytics and a local paper order and execution workbench"
+version = "0.3.0"
+description = "A local app for exploring option chains and trying out paper trades"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -28,6 +28,7 @@ futu = [
 
 [project.scripts]
 options-workbench = "vol_surface.web:run"
+# Compatibility aliases for the original volatility-surface commands.
 vol-surface = "vol_surface:main"
 vol-surface-web = "vol_surface.web:run"
 
