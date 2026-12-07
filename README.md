@@ -1,10 +1,9 @@
 # Options Workbench
 
-A local app that was originally for building options volatility surface / volatility fitting lab as you may say it. It initially only supported previewing option chains RICs with real market data (US & HK), then plotting thus implied volatility. However I grew more curious to implement and learn more hence I added an order blotter, a small matching engine, TCA, P&L Greeks, etc.
-
-It reads delayed US data from Yahoo Finance and live HK data from Futu OpenD.
-Nothing is sent to a broker; orders and fills are stored in a local SQLite
-database.
+This started as a volatility-surface project and grew into a local app for
+testing option orders, fills, hedges, and P&L. It uses delayed US data from
+Yahoo Finance and live HK data from Futu OpenD. Nothing is sent to a broker;
+orders and fills are stored in a local SQLite database.
 
 | Part | What it does |
 |---|---|
@@ -44,7 +43,7 @@ and QuantLib are there for cross-checks. `plotly` draws the surface.
 FastAPI serves the API and the plain JavaScript UI. SQLite stores orders,
 fills, mock books, and stock hedges. Surface requests are cached so two browser
 tabs do not exhaust Futu's option-chain quota. The Futu dependency is optional,
-and the test suite currently contains 88 tests.
+and the test suite currently contains 90 tests.
 
 ## Install
 
@@ -109,11 +108,11 @@ Open http://localhost:8000. The image installs the base dependencies only, so
 the `yfinance` source works as-is; for the `futu` source use a native install
 with `uv sync --extra futu` plus the host's SSH tunnel and OpenD.
 
-## Paper OEMS
+## Paper Orders
 
-1. Open **OEMS** at `/oems` and enter a US or HK option contract. Select
-   **Order** on a Vol Surface contract row to prefill the ticket from that
-   snapshot.
+1. Open **Orders** at `/oems`. Use **Find contracts** to load real expiries and
+   nearby strikes, enter a contract manually, or select **Order** on a Vol
+   Surface row to prefill the ticket.
 2. Submit a paper buy or sell as a limit or market order.
 3. Use **Fill** to record a simulated execution at a price and quantity you
    enter. The blotter tracks partial fills, remaining quantity, and weighted
@@ -127,11 +126,12 @@ The simulator records orders and fills locally.
 
 ### Market data and delta hedging
 
-- **Get option quote** on the ticket shows bid, ask, last, delta, and contract
-  size when available. **Use market snapshot price** in the Fill dialog uses
-  the ask for a buy, the bid for a sell, or the last price when the book is
-  unusable. The fill still needs confirmation and follows the order's limit.
-- **Market data and delta hedge** shows stock snapshots from delayed Yahoo
+- **Check quote & set limit** shows bid, ask, last, delta, and contract size.
+  For limit orders, it uses the ask for a buy, the bid for a sell, or the last
+  price when there is no usable spread.
+- **Use market snapshot price** in the Fill dialog applies the same price rule.
+  The fill still needs confirmation and follows the order's limit.
+- **Position hedge** shows stock snapshots from delayed Yahoo
   Finance for US names and the [Futu OpenD feed][futu-snapshot] for HK names.
   **Watch** refreshes the stock snapshot every 30 seconds while this workspace
   is visible. The panel shows the provider timestamp when available and the
