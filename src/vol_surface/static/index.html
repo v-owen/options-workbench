@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Options Workbench · Vol Surface</title>
 <script src="/plotly.min.js"></script>
-<link rel="stylesheet" href="/static/oems.css?v=0.3.3" />
+<link rel="stylesheet" href="/static/oems.css?v=0.3.4" />
 <style>
   :root {
     --bg: #080b0f;
@@ -371,6 +371,23 @@
             <label for="orderSymbol">Underlying</label>
             <input id="orderSymbol" name="symbol" type="text" placeholder="SPY" maxlength="24" required spellcheck="false" />
           </div>
+          <div class="contract-finder">
+            <div class="contract-finder-intro">
+              <span><strong>Not sure which contract to use?</strong><span id="contractFinderHint">Browse real expiries and strikes. Leave the symbol blank to start with SPY.</span></span>
+              <button class="chip" id="browseContracts" type="button">Find contracts</button>
+            </div>
+            <div id="contractChoices" class="contract-choices" hidden>
+              <div class="field">
+                <label for="availableExpiry">Available expiry</label>
+                <select id="availableExpiry"></select>
+              </div>
+              <div class="field">
+                <label for="availableStrike">Available strike</label>
+                <select id="availableStrike"></select>
+              </div>
+              <p id="contractChoiceNote" role="status" aria-live="polite"></p>
+            </div>
+          </div>
           <div class="field">
             <label for="orderExpiry">Expiry</label>
             <input id="orderExpiry" name="expiry" type="date" required />
@@ -657,7 +674,7 @@
 </div>
 
 <script type="module">
-import { initOems, request } from "/static/oems.js?v=0.3.3";
+import { initOems, request } from "/static/oems.js?v=0.3.4";
 import { initRisk } from "/static/risk.js?v=0.3.1";
 
 (() => {

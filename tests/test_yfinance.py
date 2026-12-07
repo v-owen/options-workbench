@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from vol_surface import market_data
 from vol_surface.core import build_vol_surface
 
 
@@ -70,7 +71,11 @@ class _FakeTicker:
                 },
             ]
         )
-        return SimpleNamespace(calls=calls, puts=calls)
+        return SimpleNamespace(
+            calls=calls,
+            puts=calls,
+            underlying={"regularMarketPrice": 101.0},
+        )
 
 
 @pytest.fixture
@@ -105,6 +110,18 @@ def test_build_vol_surface_uses_last_when_asked(fake_yfinance):
     )
     assert df[df["K"] == 100.0].iloc[0]["mid"] == pytest.approx(5.1)
     assert df[df["K"] == 105.0].iloc[0]["mid"] == pytest.approx(2.9)
+
+
+def test_available_contracts_returns_real_expiries_and_nearest_strike(fake_yfinance):
+    market_data._contract_choices.cache_clear()
+    choices = market_data.available_contracts("US", "FAKE", option_type="call")
+
+    assert choices["expiries"] == [_FakeTicker("FAKE")._expiry]
+    assert choices["selected_expiry"] == choices["expiries"][0]
+    assert choices["strikes"] == ["100", "105", "110"]
+    assert choices["total_strikes"] == 3
+    assert choices["suggested_strike"] == "100"
+    assert choices["underlying_price"] == 101.0
 
 
 def test_build_vol_surface_reports_no_price_data(monkeypatch):

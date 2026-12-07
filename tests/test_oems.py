@@ -203,6 +203,31 @@ def test_market_quotes_and_hedge_rebalance(client, ticket, market_feed):
     assert unwind["suggestion"]["price_basis"] == "last"
 
 
+def test_option_choices_normalizes_symbol_and_returns_contracts(client, monkeypatch):
+    expiry = (date.today() + timedelta(days=30)).isoformat()
+
+    def choices(market, symbol, selected_expiry, option_type):
+        assert (market, symbol, selected_expiry, option_type) == ("US", "SPY", None, "call")
+        return {
+            "source": "Test feed",
+            "expiries": [expiry],
+            "selected_expiry": expiry,
+            "strikes": ["695", "700", "705"],
+            "total_strikes": 3,
+            "suggested_strike": "700",
+            "underlying_price": 701.25,
+        }
+
+    monkeypatch.setattr(oems, "available_contracts", choices)
+    response = client.post("/api/oems/market/options", json={
+        "market": "US", "symbol": "spy", "option_type": "call", "expiry": None,
+    })
+
+    assert response.status_code == 200
+    assert response.json()["symbol"] == "SPY"
+    assert response.json()["suggested_strike"] == "700"
+
+
 def test_hedge_preview_detects_position_changes_and_missing_greeks(client, ticket, market_feed):
     instrument = {"market": ticket["market"], "symbol": ticket["symbol"]}
     assert client.post("/api/oems/orders", json=ticket).status_code == 201

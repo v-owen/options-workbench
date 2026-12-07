@@ -205,6 +205,92 @@ def _yahoo_snapshot(symbol: str, contracts: tuple[Contract, ...]) -> Snapshot:
     return Snapshot("Yahoo Finance (delayed)", datetime.now(UTC), underlying, options)
 
 
+def _strike_text(value) -> str:
+    return format(Decimal(str(_as_float(value))).quantize(Decimal("0.000001")).normalize(), "f")
+
+
+def _choice_payload(source: str, expiries: list[str], selected: str, strikes, spot=None) -> dict:
+    strike_values = sorted({_as_float(value) for value in strikes if _as_float(value) > 0})
+    if not strike_values:
+        raise ValueError("No strikes are available for this expiry and option type.")
+    spot = _positive(spot)
+    reference = spot if spot is not None else strike_values[len(strike_values) // 2]
+    suggested = min(strike_values, key=lambda strike: abs(strike - reference))
+    suggested_index = strike_values.index(suggested)
+    start = max(0, min(suggested_index - 10, len(strike_values) - 21))
+    nearby = strike_values[start:start + 21]
+    return {
+        "source": source,
+        "expiries": expiries,
+        "selected_expiry": selected,
+        "strikes": [_strike_text(value) for value in nearby],
+        "total_strikes": len(strike_values),
+        "suggested_strike": _strike_text(suggested),
+        "underlying_price": spot,
+    }
+
+
+def _yahoo_contract_choices(symbol: str, expiry: date | None, option_type: OptionType) -> dict:
+    import yfinance as yf
+
+    ticker = yf.Ticker(symbol)
+    today = datetime.now(MARKET_ZONE["US"]).date()
+    expiries = [value for value in ticker.options if date.fromisoformat(value) >= today]
+    if not expiries:
+        raise ValueError(f"Yahoo Finance returned no current option contracts for {symbol}.")
+    selected = expiry.isoformat() if expiry else expiries[0]
+    if selected not in expiries:
+        raise ValueError("That expiry is not available for this symbol.")
+    chain = ticker.option_chain(selected)
+    frame = chain.calls if option_type == "call" else chain.puts
+    underlying = chain.underlying or {}
+    spot = underlying.get("regularMarketPrice") or underlying.get("postMarketPrice")
+    return _choice_payload("Yahoo Finance (delayed)", expiries, selected, frame["strike"], spot)
+
+
+def _futu_contract_choices(symbol: str, expiry: date | None, option_type: OptionType) -> dict:
+    code = f"HK.{symbol}"
+    today = datetime.now(MARKET_ZONE["HK"]).date()
+    with FutuLive(connect_timeout=5) as live:
+        expiries = [value for value in live.expiries(code) if date.fromisoformat(value) >= today]
+        if not expiries:
+            raise ValueError(f"Futu returned no current option contracts for {code}.")
+        selected = expiry.isoformat() if expiry else expiries[0]
+        if selected not in expiries:
+            raise ValueError("That expiry is not available for this symbol.")
+        chain = live.chain(code, selected, selected, option_type=option_type.upper())
+        quotes = live.snapshot([code])
+    if chain is None or chain.empty:
+        raise ValueError("No strikes are available for this expiry and option type.")
+    spot = None
+    if quotes is not None and not quotes.empty and code in set(quotes["code"]):
+        row = quotes.drop_duplicates("code").set_index("code").loc[code]
+        spot = _positive(row.get("last_price"))
+    return _choice_payload("Futu OpenD", expiries, selected, chain["strike_price"], spot)
+
+
+@lru_cache(maxsize=128)
+def _contract_choices(
+    market: Market,
+    symbol: str,
+    expiry: date | None,
+    option_type: OptionType,
+    time_bucket: int,
+) -> dict:
+    provider = _futu_contract_choices if market == "HK" else _yahoo_contract_choices
+    return provider(symbol, expiry, option_type)
+
+
+def available_contracts(
+    market: Market,
+    symbol: str,
+    expiry: date | None = None,
+    option_type: OptionType = "call",
+) -> dict:
+    """Return valid expiries and strikes, refreshed at most once per minute."""
+    return _contract_choices(market, symbol, expiry, option_type, int(monotonic() // 60))
+
+
 @lru_cache(maxsize=128)
 def _snapshot(market: Market, symbol: str, contracts: tuple[Contract, ...], time_bucket: int) -> Snapshot:
     provider = _futu_snapshot if market == "HK" else _yahoo_snapshot

@@ -27,6 +27,7 @@ from .market_data import (
     Market,
     OptionType,
     Snapshot,
+    available_contracts,
     market_snapshot,
     normalize_symbol,
 )
@@ -96,6 +97,11 @@ class OptionInstrument(Instrument):
     expiry: date
     strike: Price
     option_type: OptionType
+
+
+class OptionLookup(Instrument):
+    expiry: date | None = None
+    option_type: OptionType = "call"
 
 
 class MockBookRequest(OptionInstrument):
@@ -480,6 +486,26 @@ def option_quote(request: OptionInstrument):
     return {
         **_snapshot_payload(request, snapshot),
         "option": asdict(option),
+    }
+
+
+@router.post("/market/options")
+def option_choices(request: OptionLookup):
+    try:
+        choices = available_contracts(request.market, request.symbol, request.expiry, request.option_type)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ImportError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except (ConnectionError, RuntimeError) as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"Market data request failed ({type(exc).__name__}).") from exc
+    return {
+        "market": request.market,
+        "symbol": request.symbol,
+        "currency": MARKET_CURRENCY[request.market],
+        **choices,
     }
 
 

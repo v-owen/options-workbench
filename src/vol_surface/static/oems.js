@@ -170,6 +170,7 @@ export function initOems() {
   let action;
   let attemptedTicket;
   let loadCount = 0;
+  let choiceRequest = 0;
   const market = initMarket(request, () => execution.reloadTca());
   const execution = initExecution({
     request, newOrderId, ticketContract,
@@ -190,7 +191,11 @@ export function initOems() {
   }
 
   function marketChanged() {
-    $("orderSymbol").placeholder = $("orderMarket").value === "HK" ? "00700" : "SPY";
+    const hk = $("orderMarket").value === "HK";
+    $("orderSymbol").placeholder = hk ? "00700" : "SPY";
+    $("contractFinderHint").textContent =
+      `Browse real expiries and strikes. Leave the symbol blank to start with ${hk ? "00700" : "SPY"}.`;
+    invalidateContractChoices();
   }
 
   function updateTicketReview() {
@@ -216,6 +221,77 @@ export function initOems() {
     $("orderLimitField").hidden = !limit;
     $("orderLimit").disabled = !limit;
     $("orderLimit").required = limit;
+  }
+
+  function invalidateContractChoices() {
+    choiceRequest += 1;
+    $("contractChoices").hidden = true;
+    $("contractChoiceNote").classList.remove("error");
+    $("browseContracts").disabled = false;
+    $("browseContracts").textContent = "Find contracts";
+  }
+
+  function fillChoiceSelect(select, values, selected) {
+    select.replaceChildren();
+    for (const value of values) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      option.selected = value === selected;
+      select.append(option);
+    }
+  }
+
+  function applyContractChoice(expiry, strike) {
+    $("orderExpiry").value = expiry;
+    $("orderStrike").value = strike;
+    $("orderLimit").value = "";
+    $("ticketQuote").hidden = true;
+    updateTicketReview();
+  }
+
+  async function loadContractChoices(expiry = null) {
+    const button = $("browseContracts");
+    const panel = $("contractChoices");
+    const note = $("contractChoiceNote");
+    const marketCode = $("orderMarket").value;
+    const fallback = marketCode === "HK" ? "00700" : "SPY";
+    const symbol = $("orderSymbol").value.trim().toUpperCase() || fallback;
+    $("orderSymbol").value = symbol;
+    const optionType = $("orderRight").value;
+    const current = ++choiceRequest;
+    button.disabled = true;
+    button.textContent = "Loading contracts...";
+    panel.hidden = false;
+    $("availableExpiry").disabled = true;
+    $("availableStrike").disabled = true;
+    note.classList.remove("error");
+    note.textContent = `Looking up ${symbol} ${optionType}s...`;
+    try {
+      const data = await request("/market/options", "POST", {
+        market: marketCode, symbol, option_type: optionType, expiry,
+      });
+      if (current !== choiceRequest) return;
+      fillChoiceSelect($("availableExpiry"), data.expiries, data.selected_expiry);
+      fillChoiceSelect($("availableStrike"), data.strikes, data.suggested_strike);
+      applyContractChoice(data.selected_expiry, data.suggested_strike);
+      const spot = data.underlying_price === null ? "" : ` · Spot ${quoteNumber(data.underlying_price)}`;
+      const strikeCount = data.total_strikes > data.strikes.length
+        ? `${data.strikes.length} nearby strikes`
+        : `${data.strikes.length} strikes`;
+      note.textContent = `${data.source}${spot} · ${strikeCount}`;
+    } catch (error) {
+      if (current !== choiceRequest) return;
+      note.textContent = error.message;
+      note.classList.add("error");
+    } finally {
+      if (current === choiceRequest) {
+        button.disabled = false;
+        button.textContent = "Refresh contracts";
+        $("availableExpiry").disabled = false;
+        $("availableStrike").disabled = false;
+      }
+    }
   }
 
   function prefill(contract) {
@@ -407,7 +483,14 @@ export function initOems() {
     reload();
   });
   $("orderMarket").addEventListener("change", marketChanged);
+  $("orderSymbol").addEventListener("input", invalidateContractChoices);
+  $("orderRight").addEventListener("change", invalidateContractChoices);
   $("orderType").addEventListener("change", updateLimitControl);
+  $("browseContracts").addEventListener("click", () => loadContractChoices());
+  $("availableExpiry").addEventListener("change", () => loadContractChoices($("availableExpiry").value));
+  $("availableStrike").addEventListener("change", () => {
+    applyContractChoice($("availableExpiry").value, $("availableStrike").value);
+  });
   for (const id of [
     "orderMarket", "orderSymbol", "orderExpiry", "orderStrike", "orderRight",
     "orderSide", "orderType", "orderQty", "orderLimit",

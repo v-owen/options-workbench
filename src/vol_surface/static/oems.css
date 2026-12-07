@@ -31,7 +31,7 @@
   display: grid; grid-template-columns: 1fr 1fr; gap: 12px 9px;
   align-items: start; padding: 12px;
 }
-#orderLimitField, .ticket-review, .ticket-quote, .ticket-quote-card, .ticket-submit { grid-column: 1 / -1; }
+#orderLimitField, .contract-finder, .ticket-review, .ticket-quote, .ticket-quote-card, .ticket-submit { grid-column: 1 / -1; }
 #orderSymbol { text-transform: uppercase; }
 :is(.ticket-form, .exchange-fields) input[type="date"] {
   background: var(--bg-3); border: 1px solid var(--line); color: var(--text);
@@ -43,6 +43,26 @@
   margin: 0; padding: 8px 9px; border-left: 2px solid var(--accent); background: rgba(226,161,59,.06);
   color: var(--text); font: 11.5px/1.45 var(--mono);
 }
+.contract-finder {
+  border: 1px solid var(--line-soft); background: var(--bg-head);
+}
+.contract-finder-intro {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 9px; color: var(--muted); font: 11.5px/1.4 var(--sans);
+}
+.contract-finder-intro strong { display: block; color: var(--text); font-weight: 650; }
+.contract-finder-intro strong + span { display: block; margin-top: 1px; }
+.contract-finder-intro .chip { flex: 0 0 auto; min-height: 31px; }
+.contract-choices {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  padding: 9px; border-top: 1px solid var(--line-soft);
+}
+.contract-choices[hidden] { display: none; }
+.contract-choices select { min-height: 32px; }
+.contract-choices p {
+  grid-column: 1 / -1; margin: 0; color: var(--muted); font: 10.5px/1.4 var(--mono);
+}
+.contract-choices p.error { color: #f3a0a0; }
 .ticket-quote { margin: 0; color: var(--muted); font: 11.5px/1.6 var(--mono); }
 .ticket-quote-card {
   overflow: hidden; border: 1px solid var(--line); border-radius: 2px;
@@ -172,4 +192,5 @@
 @media (max-width: 720px) {
   .market-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #previewHedge { grid-column: 1 / -1; }
+  .contract-finder-intro { align-items: stretch; flex-direction: column; }
 }
