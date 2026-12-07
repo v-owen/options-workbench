@@ -33,17 +33,17 @@
   body {
     background: var(--bg);
     color: var(--text);
-    font: 12px/1.4 var(--sans);
+    font: 13px/1.45 var(--sans);
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
   }
 
-  .app { max-width: 1800px; margin: 0 auto; padding: 0 10px 28px; }
+  .app { max-width: 1580px; margin: 0 auto; padding: 0 14px 32px; }
 
   /* ── top bar ─────────────────────────────────────────── */
   .topbar {
     display: flex; align-items: stretch; gap: 0;
-    min-height: 42px; border: 1px solid var(--line); border-top: 0; margin-bottom: 8px;
+    min-height: 46px; border: 1px solid var(--line); border-top: 0; margin-bottom: 10px;
     background: var(--bg-2);
   }
   .brand { display: flex; align-items: center; gap: 9px; padding: 0 13px 0 0; border-right: 1px solid var(--line); }
@@ -52,7 +52,7 @@
     background: var(--accent); color: var(--accent-ink); font: 800 11px/1 var(--mono); letter-spacing: .04em;
   }
   .title {
-    font-size: 12px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+    font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
     line-height: 1.1;
   }
   .spacer { flex: 1; }
@@ -60,7 +60,7 @@
   .workbench-nav { display: flex; }
   .workbench-nav a {
     display: flex; align-items: center; padding: 0 14px; border-right: 1px solid var(--line);
-    color: var(--muted); text-decoration: none; white-space: nowrap; font-size: 11px;
+    color: var(--muted); text-decoration: none; white-space: nowrap; font-size: 12px;
   }
   .workbench-nav a:hover { color: var(--text); background: var(--bg-3); }
   .workbench-nav a[aria-current="page"] {
@@ -96,7 +96,7 @@
 
   input[type="text"], input[type="number"], select {
     background: var(--bg-3); border: 1px solid var(--line); color: var(--text);
-    border-radius: 1px; padding: 6px 8px; font-size: 12px; font-family: var(--mono);
+    min-height: 34px; border-radius: 2px; padding: 7px 9px; font-size: 13px; font-family: var(--mono);
     width: 100%; outline: none;
   }
   input[type="text"]:focus, input[type="number"]:focus, select:focus { border-color: var(--accent); }
@@ -108,7 +108,7 @@
   .seg { display: inline-flex; background: var(--bg-3); border: 1px solid var(--line); border-radius: 1px; }
   .seg button {
     background: transparent; border: 0; color: var(--muted); font: 500 12px/1 var(--sans);
-    padding: 7px 10px; cursor: pointer; white-space: nowrap; border-right: 1px solid var(--line);
+    min-height: 34px; padding: 8px 11px; cursor: pointer; white-space: nowrap; border-right: 1px solid var(--line);
   }
   .seg button:last-child { border-right: 0; }
   .seg button[aria-pressed="true"] { background: rgba(224,163,62,.14); color: var(--accent); font-weight: 600; }
@@ -119,7 +119,7 @@
 
   button.go {
     background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 1px;
-    padding: 7px 15px; font: 700 12px/1 var(--sans); cursor: pointer; white-space: nowrap;
+    min-height: 34px; padding: 8px 16px; font: 700 13px/1 var(--sans); cursor: pointer; white-space: nowrap;
     letter-spacing: .01em;
   }
   button.go:hover { background: #e8ac4a; }
@@ -134,7 +134,7 @@
   }
   .chip {
     background: transparent; border: 1px solid var(--line); color: var(--text);
-    border-radius: 1px; padding: 4px 8px; font-size: 11px; cursor: pointer; font-family: var(--mono);
+    min-height: 32px; border-radius: 2px; padding: 6px 9px; font-size: 12px; cursor: pointer; font-family: var(--mono);
   }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
   .chip .mk { opacity: .5; font-size: 10.5px; margin-left: 6px; font-family: var(--sans); }
@@ -231,7 +231,7 @@
     </div>
     <nav class="workbench-nav" aria-label="Workspace">
       <a href="/" id="surfaceLink" aria-current="page">Vol Surface</a>
-      <a href="/oems" id="oemsLink">OEMS</a>
+      <a href="/oems" id="oemsLink">Orders</a>
       <a href="/portfolio" id="riskLink">Risk &amp; P&amp;L</a>
     </nav>
     <div class="spacer"></div>
@@ -349,16 +349,19 @@
 
   <main id="oemsPane" aria-label="Order and execution management" hidden>
     <nav class="oems-jump" aria-label="OEMS sections">
-      <a href="#ordersTitle">Orders</a>
-      <a href="#marketTitle">Market data &amp; hedge</a>
+      <a href="#ordersTitle">Order blotter</a>
+      <a href="#marketTitle">Position hedge</a>
       <a href="#exchangeTitle">Mock exchange</a>
       <a href="#tcaTitle">TCA</a>
     </nav>
     <div class="oems-layout">
       <section class="oems-card order-ticket" aria-labelledby="ticketTitle">
         <div class="oems-card-heading">
-          <h1 id="ticketTitle">Paper order ticket</h1>
+          <div><h1 id="ticketTitle">Paper order</h1><p>Enter the contract, check the quote, then submit.</p></div>
         </div>
+        <ol class="ticket-steps" aria-label="Order steps">
+          <li><span>1</span> Contract</li><li><span>2</span> Quote</li><li><span>3</span> Submit</li>
+        </ol>
         <form id="orderTicket" class="ticket-form" autocomplete="off">
           <div class="field">
             <label for="orderMarket">Market</label>
@@ -396,6 +399,7 @@
             <label for="orderLimit">Limit premium per unit</label>
             <input id="orderLimit" name="limit_price" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
           </div>
+          <p id="ticketReview" class="ticket-review" aria-live="polite">Complete the contract details to request a quote.</p>
           <p id="ticketQuote" class="ticket-quote" hidden></p>
           <button class="chip ticket-submit" id="fetchTicketQuote" type="button">Get option quote</button>
           <button class="go ticket-submit" type="submit">Submit paper order</button>
@@ -427,10 +431,11 @@
         </section>
       </div>
     </div>
-    <section class="oems-card market-card" aria-labelledby="marketTitle">
-      <div class="oems-card-heading">
-        <h2 id="marketTitle">Market data and delta hedge</h2>
-      </div>
+    <details class="oems-card market-card oems-tool" id="hedgeTool">
+      <summary class="oems-card-heading">
+        <div><h2 id="marketTitle">Position hedge</h2><p>Check stock delta and preview a paper hedge.</p></div>
+        <span class="tool-state" aria-hidden="true"></span>
+      </summary>
       <form class="market-controls" id="marketControls">
         <div class="field">
           <label for="hedgeMarket">Market</label>
@@ -470,12 +475,12 @@
           </div>
         </details>
       </div>
-    </section>
-    <section class="oems-card market-card" aria-labelledby="exchangeTitle">
-      <div class="oems-card-heading">
-        <div><h2 id="exchangeTitle">Mock exchange</h2><p>Publish a bid and ask with simulated depth, then route orders from the blotter.</p></div>
-        <button class="chip" type="button" id="copyTicketContract">Use ticket contract</button>
-      </div>
+    </details>
+    <details class="oems-card market-card oems-tool" id="exchangeTool">
+      <summary class="oems-card-heading">
+        <div><h2 id="exchangeTitle">Mock exchange</h2><p>Publish a simulated book and match paper orders.</p></div>
+        <span class="tool-state" aria-hidden="true"></span>
+      </summary>
       <form id="mockBookForm" class="exchange-form" autocomplete="off">
         <div class="exchange-fields">
           <div class="field">
@@ -520,6 +525,7 @@
           </div>
         </div>
         <div class="exchange-controls">
+          <button class="chip" type="button" id="copyTicketContract">Use order contract</button>
           <button class="chip" type="button" id="seedMockBook">Use market bid and ask</button>
           <button class="go" type="submit" id="publishMockBook">Publish book &amp; match</button>
         </div>
@@ -531,11 +537,12 @@
           <tbody id="mockBooks"></tbody>
         </table>
       </div>
-    </section>
-    <section class="oems-card market-card" aria-labelledby="tcaTitle">
-      <div class="oems-card-heading">
+    </details>
+    <details class="oems-card market-card oems-tool" id="tcaTool">
+      <summary class="oems-card-heading">
         <div><h2 id="tcaTitle">Transaction cost analysis</h2><p>Slippage against the arrival midpoint. Positive values mean higher execution cost.</p></div>
-      </div>
+        <span class="tool-state" aria-hidden="true"></span>
+      </summary>
       <div class="tca-controls">
         <div class="field">
           <label for="tcaMarket">TCA market</label>
@@ -557,7 +564,7 @@
           <tbody id="tcaFills"></tbody>
         </table>
       </div>
-    </section>
+    </details>
     <dialog class="order-dialog" id="orderDialog" aria-labelledby="orderActionTitle">
       <form id="orderAction" class="ticket-form" autocomplete="off">
         <div class="dialog-heading">
@@ -650,8 +657,8 @@
 </div>
 
 <script type="module">
-import { initOems, request } from "/static/oems.js";
-import { initRisk } from "/static/risk.js";
+import { initOems, request } from "/static/oems.js?v=0.3.1";
+import { initRisk } from "/static/risk.js?v=0.3.1";
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -660,7 +667,7 @@ import { initRisk } from "/static/risk.js";
   const risk = initRisk(request);
   const workspaces = {
     "/": { pane: "surfacePane", link: "surfaceLink", title: "Vol Surface" },
-    "/oems": { pane: "oemsPane", link: "oemsLink", title: "OEMS", open: oems.reload },
+    "/oems": { pane: "oemsPane", link: "oemsLink", title: "Orders", open: oems.reload },
     "/portfolio": { pane: "riskPane", link: "riskLink", title: "Risk & P&L", open: risk.open },
   };
   let surfaceReady = false;

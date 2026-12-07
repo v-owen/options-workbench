@@ -1,5 +1,5 @@
-import { initMarket, optionSnapshot, priceFor, quoteLine } from "/static/oems_market.js";
-import { initExecution, venueLabel } from "/static/oems_execution.js";
+import { initMarket, optionSnapshot, priceFor, quoteLine } from "/static/oems_market.js?v=0.3.1";
+import { initExecution, venueLabel } from "/static/oems_execution.js?v=0.3.1";
 
 const $ = (id) => document.getElementById(id);
 const statuses = {
@@ -23,7 +23,10 @@ export async function request(path, method = "GET", data) {
     const detail = Array.isArray(body.detail)
       ? body.detail.map((field) => `${field.loc.at(-1)}: ${field.msg}`).join(" · ")
       : body.detail;
-    throw new Error(detail || `HTTP ${response.status}`, { cause: response.status });
+    const explanation = response.status === 404 && detail === "Not Found"
+      ? "The order service is not running. Restart Options Workbench, then refresh this page."
+      : detail || `HTTP ${response.status}`;
+    throw new Error(explanation, { cause: response.status });
   }
   return body;
 }
@@ -112,6 +115,24 @@ export function initOems() {
     $("orderSymbol").placeholder = $("orderMarket").value === "HK" ? "00700" : "SPY";
   }
 
+  function updateTicketReview() {
+    const symbol = $("orderSymbol").value.trim().toUpperCase();
+    const expiry = $("orderExpiry").value;
+    const strike = $("orderStrike").value;
+    const quantity = $("orderQty").value || "0";
+    if (!symbol || !expiry || !strike) {
+      $("ticketReview").textContent = "Complete the contract details to request a quote.";
+      return;
+    }
+    const right = $("orderRight").value === "call" ? "Call" : "Put";
+    const side = $("orderSide").value === "buy" ? "Buy" : "Sell";
+    const order = $("orderType").value === "market"
+      ? "Market"
+      : $("orderLimit").value ? `Limit ${$("orderLimit").value}` : "Limit price needed";
+    $("ticketReview").textContent =
+      `${$("orderMarket").value} · ${symbol} · ${expiry} · ${strike} ${right} · ${side} ${quantity} · ${order}`;
+  }
+
   function updateLimitControl() {
     const limit = $("orderType").value === "limit";
     $("orderLimitField").hidden = !limit;
@@ -135,6 +156,7 @@ export function initOems() {
     quote.hidden = false;
     marketChanged();
     updateLimitControl();
+    updateTicketReview();
     market.setInstrument(contract.market, contract.symbol);
     $("orderSide").focus();
   }
@@ -308,9 +330,24 @@ export function initOems() {
   });
   $("orderMarket").addEventListener("change", marketChanged);
   $("orderType").addEventListener("change", updateLimitControl);
+  for (const id of [
+    "orderMarket", "orderSymbol", "orderExpiry", "orderStrike", "orderRight",
+    "orderSide", "orderType", "orderQty", "orderLimit",
+  ]) {
+    $(id).addEventListener("input", updateTicketReview);
+    $(id).addEventListener("change", updateTicketReview);
+  }
+  for (const link of document.querySelectorAll("#oemsPane .oems-jump a")) {
+    link.addEventListener("click", () => {
+      const target = document.querySelector(link.getAttribute("href"));
+      const tool = target?.closest("details.oems-tool");
+      if (tool) tool.open = true;
+    });
+  }
   $("fetchTicketQuote").addEventListener("click", async () => {
     const fields = ["orderSymbol", "orderExpiry", "orderStrike"];
     if (!fields.every((id) => $(id).reportValidity())) return;
+    updateTicketReview();
     const contract = ticketContract();
     const button = $("fetchTicketQuote");
     const quote = $("ticketQuote");
@@ -321,7 +358,16 @@ export function initOems() {
       if (JSON.stringify(contract) !== JSON.stringify(ticketContract())) return;
       const { option } = snapshot;
       const delta = option.delta?.toFixed(4) ?? "—";
-      quote.textContent = `${quoteLine(snapshot, option)} · Delta ${delta} · Multiplier ${option.multiplier ?? "—"}`;
+      let limitNote = "";
+      if ($("orderType").value === "limit" && !$("orderLimit").value) {
+        const { price, basis } = priceFor(option, $("orderSide").value);
+        if (price !== null) {
+          $("orderLimit").value = Number(price.toFixed(6));
+          limitNote = ` · Limit set from ${basis}`;
+          updateTicketReview();
+        }
+      }
+      quote.textContent = `${quoteLine(snapshot, option)} · Delta ${delta} · Multiplier ${option.multiplier ?? "—"}${limitNote}`;
       quote.hidden = false;
     } catch (error) {
       if (JSON.stringify(contract) !== JSON.stringify(ticketContract())) return;
@@ -357,5 +403,6 @@ export function initOems() {
     $(id).addEventListener("input", () => { $("ticketQuote").hidden = true; });
   }
   updateLimitControl();
+  updateTicketReview();
   return { reload: () => Promise.all([reload(), market.reloadLedger(), execution.reload()]), prefill };
 }

@@ -1,4 +1,4 @@
-import { optionSnapshot } from "/static/oems_market.js";
+import { optionSnapshot } from "/static/oems_market.js?v=0.3.1";
 
 const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
@@ -70,6 +70,7 @@ export function initExecution({ request, newOrderId, ticketContract, onBookPubli
     $("bookRight").value = value.option_type;
     if (JSON.stringify(contract()) !== before) clearPrices();
     if (jump) {
+      $("exchangeTool").open = true;
       $("exchangeTitle").scrollIntoView({ block: "start" });
       $("bookBid").focus({ preventScroll: true });
     }
