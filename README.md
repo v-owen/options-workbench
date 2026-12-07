@@ -1,7 +1,7 @@
 # Options Workbench
 
-A local app for looking at option chains, plotting implied volatility, and
-trying out paper trades. It began as a vol-surface script and grew as I added
+A local app for looking at option chains, plotting implied volatility, and simulating institutional
+trading. It began as a vol-surface script and grew as I added
 an order blotter, a small matching engine, TCA, and P&L.
 
 It reads delayed US data from Yahoo Finance and live HK data from Futu OpenD.
