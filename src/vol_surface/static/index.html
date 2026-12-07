@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Options Workbench · Vol Surface</title>
 <script src="/plotly.min.js"></script>
-<link rel="stylesheet" href="/static/oems.css?v=0.3.2" />
+<link rel="stylesheet" href="/static/oems.css?v=0.3.3" />
 <style>
   :root {
     --bg: #080b0f;
@@ -400,8 +400,8 @@
             <input id="orderLimit" name="limit_price" type="number" min="0.000001" step="0.000001" max="999999.999999" required />
           </div>
           <p id="ticketReview" class="ticket-review" aria-live="polite">Complete the contract details to request a quote.</p>
-          <p id="ticketQuote" class="ticket-quote" hidden></p>
-          <button class="chip ticket-submit" id="fetchTicketQuote" type="button">Get option quote</button>
+          <div id="ticketQuote" class="ticket-quote-card" role="status" aria-live="polite" hidden></div>
+          <button class="chip ticket-submit" id="fetchTicketQuote" type="button">Check quote &amp; set limit</button>
           <button class="go ticket-submit" type="submit">Submit paper order</button>
         </form>
       </section>
@@ -657,7 +657,7 @@
 </div>
 
 <script type="module">
-import { initOems, request } from "/static/oems.js?v=0.3.1";
+import { initOems, request } from "/static/oems.js?v=0.3.3";
 import { initRisk } from "/static/risk.js?v=0.3.1";
 
 (() => {

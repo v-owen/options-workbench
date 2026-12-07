@@ -31,7 +31,7 @@
   display: grid; grid-template-columns: 1fr 1fr; gap: 12px 9px;
   align-items: start; padding: 12px;
 }
-#orderLimitField, .ticket-review, .ticket-quote, .ticket-submit { grid-column: 1 / -1; }
+#orderLimitField, .ticket-review, .ticket-quote, .ticket-quote-card, .ticket-submit { grid-column: 1 / -1; }
 #orderSymbol { text-transform: uppercase; }
 :is(.ticket-form, .exchange-fields) input[type="date"] {
   background: var(--bg-3); border: 1px solid var(--line); color: var(--text);
@@ -44,6 +44,40 @@
   color: var(--text); font: 11.5px/1.45 var(--mono);
 }
 .ticket-quote { margin: 0; color: var(--muted); font: 11.5px/1.6 var(--mono); }
+.ticket-quote-card {
+  overflow: hidden; border: 1px solid var(--line); border-radius: 2px;
+  background: var(--bg-head); color: var(--text);
+}
+.quote-card-head, .quote-card-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 9px;
+}
+.quote-card-head { border-bottom: 1px solid var(--line-soft); }
+.quote-source { font: 600 11.5px/1.3 var(--sans); }
+.quote-currency {
+  padding: 2px 5px; border: 1px solid var(--line); color: var(--muted);
+  font: 10px/1.2 var(--mono); letter-spacing: .05em;
+}
+.quote-prices, .quote-details { display: grid; margin: 0; }
+.quote-prices { grid-template-columns: repeat(3, 1fr); }
+.quote-details { grid-template-columns: repeat(2, 1fr); border-top: 1px solid var(--line-soft); }
+.quote-metric { min-width: 0; padding: 9px; }
+.quote-metric + .quote-metric { border-left: 1px solid var(--line-soft); }
+.quote-metric dt {
+  margin: 0 0 4px; color: var(--muted); font: 700 9px/1.2 var(--sans);
+  letter-spacing: .1em; text-transform: uppercase;
+}
+.quote-metric dd { margin: 0; font: 650 15px/1.2 var(--mono); }
+.quote-details .quote-metric { padding-block: 7px; }
+.quote-details .quote-metric dd { font-size: 12px; font-weight: 550; }
+.quote-bid dd { color: var(--buy); }
+.quote-ask dd { color: var(--sell); }
+.quote-card-foot {
+  flex-wrap: wrap; border-top: 1px solid var(--line-soft); color: var(--muted);
+  font: 10.5px/1.35 var(--mono);
+}
+.quote-limit-note { color: var(--good); }
+.ticket-quote-card.error { padding: 9px; border-color: rgba(239, 119, 119, .45); color: #f3a0a0; font-size: 11.5px; }
 .ticket-submit { justify-self: stretch; }
 .blotter-table td { height: 38px; }
 .blotter-table .order-contract { color: var(--text); font-weight: 600; }

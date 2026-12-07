@@ -12,6 +12,84 @@ const statuses = {
 const actionLabels = { fill: "Record fill", amend: "Amend", cancel: "Cancel order", route: "Route to mock exchange" };
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
+function quoteNumber(value, digits = 4) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "N/A";
+  return Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: digits });
+}
+
+function quoteTime(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : timeFormat.format(date);
+}
+
+function quoteMetric(label, value, className = "") {
+  const item = document.createElement("div");
+  item.className = `quote-metric ${className}`.trim();
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const description = document.createElement("dd");
+  description.textContent = value;
+  item.append(term, description);
+  return item;
+}
+
+function renderTicketQuote(container, snapshot, option, limitBasis) {
+  container.replaceChildren();
+  container.classList.remove("error");
+
+  const head = document.createElement("div");
+  head.className = "quote-card-head";
+  const source = document.createElement("span");
+  source.className = "quote-source";
+  source.textContent = snapshot.source || "Option quote";
+  const currency = document.createElement("span");
+  currency.className = "quote-currency";
+  currency.textContent = snapshot.currency || "";
+  head.append(source, currency);
+
+  const prices = document.createElement("dl");
+  prices.className = "quote-prices";
+  prices.append(
+    quoteMetric("Bid", quoteNumber(option.bid), "quote-bid"),
+    quoteMetric("Ask", quoteNumber(option.ask), "quote-ask"),
+    quoteMetric("Last", quoteNumber(option.last)),
+  );
+
+  const details = document.createElement("dl");
+  details.className = "quote-details";
+  details.append(
+    quoteMetric("Delta", quoteNumber(option.delta)),
+    quoteMetric("Multiplier", option.multiplier ?? "N/A"),
+  );
+
+  const foot = document.createElement("div");
+  foot.className = "quote-card-foot";
+  const observed = quoteTime(option.as_of);
+  const fetched = quoteTime(snapshot.fetched_at);
+  const timing = document.createElement("span");
+  timing.textContent = observed
+    ? `${option.time_label || "Quote"}: ${observed}`
+    : fetched ? `Fetched: ${fetched}` : "Time unavailable";
+  foot.append(timing);
+  if (limitBasis) {
+    const note = document.createElement("span");
+    note.className = "quote-limit-note";
+    note.textContent = `Limit set from ${limitBasis}`;
+    foot.append(note);
+  }
+
+  container.append(head, prices, details, foot);
+  container.hidden = false;
+}
+
+function renderTicketQuoteError(container, text) {
+  container.replaceChildren();
+  container.classList.add("error");
+  container.textContent = text;
+  container.hidden = false;
+}
+
 export async function request(path, method = "GET", data) {
   const response = await fetch(`/api/oems${path}`, data ? {
     method,
@@ -357,22 +435,19 @@ export function initOems() {
       const snapshot = await optionSnapshot(request, contract);
       if (JSON.stringify(contract) !== JSON.stringify(ticketContract())) return;
       const { option } = snapshot;
-      const delta = option.delta?.toFixed(4) ?? "—";
-      let limitNote = "";
+      let limitBasis = null;
       if ($("orderType").value === "limit" && !$("orderLimit").value) {
         const { price, basis } = priceFor(option, $("orderSide").value);
         if (price !== null) {
           $("orderLimit").value = Number(price.toFixed(6));
-          limitNote = ` · Limit set from ${basis}`;
+          limitBasis = basis;
           updateTicketReview();
         }
       }
-      quote.textContent = `${quoteLine(snapshot, option)} · Delta ${delta} · Multiplier ${option.multiplier ?? "—"}${limitNote}`;
-      quote.hidden = false;
+      renderTicketQuote(quote, snapshot, option, limitBasis);
     } catch (error) {
       if (JSON.stringify(contract) !== JSON.stringify(ticketContract())) return;
-      quote.textContent = error.message;
-      quote.hidden = false;
+      renderTicketQuoteError(quote, error.message);
     } finally {
       button.disabled = false;
     }
