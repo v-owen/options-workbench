@@ -1,8 +1,6 @@
 # Options Workbench
 
-A local app for looking at option chains, plotting implied volatility, and simulating institutional
-trading. It began as a vol-surface script and grew as I added
-an order blotter, a small matching engine, TCA, and P&L.
+A local app that was originally for building options volatility surface / volatility fitting lab as you may say it. It initially included supporting option chains RICs with real market data (US & HK), then plotting thus implied volatility. However I grew more curious to implement and learn more hence I added an order blotter, a small matching engine, TCA, P&L Greeks, etc.
 
 It reads delayed US data from Yahoo Finance and live HK data from Futu OpenD.
 Nothing is sent to a broker; orders and fills are stored in a local SQLite
