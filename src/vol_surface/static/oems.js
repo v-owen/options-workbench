@@ -1,5 +1,5 @@
-import { initMarket, optionSnapshot, priceFor, quoteLine } from "/static/oems_market.js?v=0.3.1";
-import { initExecution, venueLabel } from "/static/oems_execution.js?v=0.3.1";
+import { initMarket, optionSnapshot, priceFor, quoteLine } from "/static/oems_market.js?v=0.3.2";
+import { initExecution, venueLabel } from "/static/oems_execution.js?v=0.3.2";
 
 const $ = (id) => document.getElementById(id);
 const statuses = {
@@ -60,7 +60,8 @@ function renderTicketQuote(container, snapshot, option, limitBasis) {
   details.className = "quote-details";
   details.append(
     quoteMetric("Delta", quoteNumber(option.delta)),
-    quoteMetric("Multiplier", option.multiplier ?? "N/A"),
+    quoteMetric("Delta from", option.delta_basis ?? "N/A"),
+    quoteMetric("Shares / contract", option.multiplier ?? "N/A"),
   );
 
   const foot = document.createElement("div");

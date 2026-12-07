@@ -126,7 +126,8 @@ The simulator records orders and fills locally.
 
 ### Market data and delta hedging
 
-- **Check quote & set limit** shows bid, ask, last, delta, and contract size.
+- **Check quote & set limit** shows bid, ask, last, delta, its source, and
+  shares per contract.
   For limit orders, it uses the ask for a buy, the bid for a sell, or the last
   price when there is no usable spread.
 - **Use market snapshot price** in the Fill dialog applies the same price rule.
@@ -138,9 +139,9 @@ The simulator records orders and fills locally.
   time the snapshot was fetched.
 - **Preview paper hedge** sums signed filled contracts × multiplier × option
   delta, then adds previously recorded stock shares. HK uses Futu's delta and
-  contract size. US equity and ETF options use a Black–Scholes estimate based
-  on Yahoo's IV and recognized standard contract sizes. A missing delta or
-  contract size suppresses the stock hedge.
+  contract size. US equity and ETF options infer IV from the midpoint, or the
+  last trade when there is no usable spread, then calculate Black–Scholes
+  delta. A missing delta or contract size suppresses the stock hedge.
 - **Record paper hedge** uses the displayed snapshotted stock price to record
   a whole-share offset in the local hedge ledger. Refresh the preview when it
   expires or the position changes. This is a price and exposure simulation

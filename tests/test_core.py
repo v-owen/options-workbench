@@ -49,6 +49,13 @@ def test_implied_vol_returns_nan_for_unusable_prices():
     assert np.isnan(iv).all()
 
 
+def test_implied_vol_rejects_prices_above_theoretical_value():
+    calls = implied_vol("c", [100.0, 101.0], S=100.0, K=100.0, T=0.5, r=0.0, q=0.0)
+    puts = implied_vol("p", [100.0, 101.0], S=100.0, K=100.0, T=0.5, r=0.0, q=0.0)
+    assert np.isnan(calls).all()
+    assert np.isnan(puts).all()
+
+
 def test_greeks_put_call_parity():
     args = dict(S=100.0, K=95.0, T=0.25, r=0.04, q=0.02, sigma=0.3)
     call = bsm_greeks("c", **args)

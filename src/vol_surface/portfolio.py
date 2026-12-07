@@ -109,12 +109,8 @@ def read_inventory(db: sqlite3.Connection, scale: int) -> Inventory:
 
 
 def _mark_from_quote(quote: Quote, source: str, fetched_at: str) -> Mark | None:
-    if quote.bid is not None and quote.ask is not None and 0 < quote.bid <= quote.ask:
-        mid = (Decimal(str(quote.bid)) + Decimal(str(quote.ask))) / 2
-        return Mark(mid, source, "midpoint", quote.as_of or fetched_at)
-    if quote.last is not None and quote.last > 0:
-        return Mark(Decimal(str(quote.last)), source, "last", quote.as_of or fetched_at)
-    return None
+    price, basis = quote.mark_price()
+    return Mark(Decimal(str(price)), source, basis, quote.as_of or fetched_at) if price is not None else None
 
 
 def _text(value: Decimal | None) -> str | None:

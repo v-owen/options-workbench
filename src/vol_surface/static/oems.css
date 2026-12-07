@@ -80,7 +80,7 @@
 }
 .quote-prices, .quote-details { display: grid; margin: 0; }
 .quote-prices { grid-template-columns: repeat(3, 1fr); }
-.quote-details { grid-template-columns: repeat(2, 1fr); border-top: 1px solid var(--line-soft); }
+.quote-details { grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line-soft); }
 .quote-metric { min-width: 0; padding: 9px; }
 .quote-metric + .quote-metric { border-left: 1px solid var(--line-soft); }
 .quote-metric dt {

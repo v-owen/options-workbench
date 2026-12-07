@@ -28,9 +28,9 @@ export function optionSnapshot(request, contract) {
 }
 
 export function priceFor(quote, side) {
-  const crossed = quote.bid !== null && quote.ask !== null && quote.bid > quote.ask;
+  const twoSided = quote.bid > 0 && quote.ask > 0 && quote.bid <= quote.ask;
   const basis = side === "buy" ? "ask" : "bid";
-  if (!crossed && quote[basis] !== null) return { price: quote[basis], basis };
+  if (twoSided) return { price: quote[basis], basis };
   return { price: quote.last, basis: "last" };
 }
 
@@ -105,7 +105,8 @@ export function initMarket(request, onHedgeRecorded) {
     for (const position of snapshot.positions) {
       tableRow(table, [
         `${position.expiry} · ${position.strike} ${position.option_type === "call" ? "C" : "P"}`,
-        signed.format(position.contracts), display(position.multiplier), display(position.delta),
+        signed.format(position.contracts), display(position.multiplier),
+        position.delta === null ? "—" : `${display(position.delta)} · ${position.delta_basis ?? "source N/A"}`,
         position.stock_delta === null ? "—" : signed.format(position.stock_delta),
       ]);
     }

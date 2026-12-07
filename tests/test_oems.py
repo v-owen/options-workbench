@@ -143,7 +143,7 @@ def test_expired_orders_cannot_be_created_or_filled(client, ticket, monkeypatch)
 def market_feed(monkeypatch):
     feed = {
         "underlying": Quote(700.25, 700.75, 700.5, "2026-12-01T14:30:00+00:00"),
-        "option": Quote(2.2, 2.45, 2.25, delta=0.61, multiplier=100),
+        "option": Quote(2.2, 2.45, 2.25, delta=0.61, multiplier=100, delta_basis="test IV"),
     }
 
     def snapshot(market, symbol, contracts=()):
@@ -175,6 +175,7 @@ def test_market_quotes_and_hedge_rebalance(client, ticket, market_feed):
 
     preview = client.post("/api/oems/hedges/preview", json=underlying).json()
     assert preview["positions"][0]["contracts"] == 2
+    assert preview["positions"][0]["delta_basis"] == "test IV"
     assert preview["net_delta"] == 122
     suggestion = preview["suggestion"]
     assert (suggestion["shares"], suggestion["price"], suggestion["price_basis"]) == (-122, "700.25", "bid")

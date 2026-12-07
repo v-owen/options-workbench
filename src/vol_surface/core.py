@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
+from functools import lru_cache
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -110,8 +111,18 @@ def implied_vol(flag, price, S, K, T, r, q, lo=1e-8, hi=5.0, iters=80) -> np.nda
     F = S * np.exp((r - q) * T)
     df = np.exp(-r * T)
     intrinsic = np.where(is_call, np.maximum(F - K, 0.0) * df, np.maximum(K - F, 0.0) * df)
+    upper_bound = np.where(is_call, S * np.exp(-q * T), K * df)
+    price_at_cap = bsm_price(is_call, S, K, T, r, q, hi)
 
-    valid = (T > 0) & (price > intrinsic) & np.isfinite(price)
+    valid = (
+        (S > 0)
+        & (K > 0)
+        & (T > 0)
+        & np.isfinite(price)
+        & (price > intrinsic)
+        & (price < upper_bound)
+        & (price <= price_at_cap)
+    )
     lo = np.where(valid, lo, np.nan)
     hi = np.where(valid, hi, np.nan)
 
@@ -162,7 +173,8 @@ def bsm_greeks(flag, S, K, T, r, q, sigma) -> dict[str, np.ndarray]:
 # --------------------------------------------------------------------------- #
 # Market data + surface
 # --------------------------------------------------------------------------- #
-def _default_rate() -> float:
+@lru_cache(maxsize=2)
+def _default_rate_for_bucket(_time_bucket: int) -> float:
     """13-week T-bill yield (^IRX) as a decimal, fallback 4%."""
     try:
         import yfinance as yf
@@ -173,6 +185,11 @@ def _default_rate() -> float:
     except Exception:
         pass
     return 0.04
+
+
+def _default_rate() -> float:
+    """Return the default rate, refreshing the remote lookup every five minutes."""
+    return _default_rate_for_bucket(int(time.monotonic() // 300))
 
 
 def _default_dividend_yield(t, S0: float) -> float:

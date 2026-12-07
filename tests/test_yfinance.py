@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from datetime import date, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 
 import numpy as np
@@ -122,6 +123,67 @@ def test_available_contracts_returns_real_expiries_and_nearest_strike(fake_yfina
     assert choices["total_strikes"] == 3
     assert choices["suggested_strike"] == "100"
     assert choices["underlying_price"] == 101.0
+
+
+def test_yahoo_option_derives_delta_from_last_trade_instead_of_bad_provider_iv():
+    expiry = date.today() + timedelta(days=30)
+    contract = market_data.Contract(expiry, Decimal("100"), "call")
+    quote = market_data._yahoo_option("FAKE", contract, {
+        "contractSymbol": f"FAKE{expiry:%y%m%d}C00100000",
+        "contractSize": "REGULAR",
+        "bid": 0.0,
+        "ask": 0.0,
+        "lastPrice": 5.0,
+        "impliedVolatility": 0.0001,
+    }, spot=100.0, rate=0.04, dividend=0.0)
+
+    assert quote.multiplier == 100
+    assert quote.delta_basis == "last IV"
+    assert quote.delta == pytest.approx(0.54, abs=0.04)
+
+
+def test_yahoo_option_prefers_midpoint_and_rejects_impossible_price():
+    expiry = date.today() + timedelta(days=30)
+    contract = market_data.Contract(expiry, Decimal("100"), "call")
+    symbol = f"FAKE{expiry:%y%m%d}C00100000"
+    midpoint = market_data._yahoo_option("FAKE", contract, {
+        "contractSymbol": symbol, "contractSize": "REGULAR",
+        "bid": 4.9, "ask": 5.1, "lastPrice": 30.0,
+    }, spot=100.0, rate=0.04, dividend=0.0)
+    impossible = market_data._yahoo_option("FAKE", contract, {
+        "contractSymbol": symbol, "contractSize": "REGULAR",
+        "bid": 0.0, "ask": 0.0, "lastPrice": 101.0,
+    }, spot=100.0, rate=0.04, dividend=0.0)
+
+    assert midpoint.delta_basis == "midpoint IV"
+    assert midpoint.delta == pytest.approx(0.54, abs=0.04)
+    assert impossible.delta is None
+    assert impossible.delta_basis is None
+
+
+def test_yahoo_underlying_drops_a_spread_that_does_not_contain_the_last_trade():
+    ticker = _FakeTicker("FAKE")
+    quote = market_data._yahoo_underlying(ticker, {
+        "regularMarketPrice": 100.0,
+        "bid": 110.0,
+        "ask": 120.0,
+    })
+
+    assert quote.bid is None
+    assert quote.ask is None
+    assert quote.paper_price("sell") == (100.0, "last")
+
+
+def test_quote_price_rules_require_a_two_sided_spread():
+    two_sided = market_data.Quote(2.0, 2.4, 2.1)
+    one_sided = market_data.Quote(None, 2.4, 2.1)
+    crossed = market_data.Quote(2.5, 2.4, 2.1)
+
+    assert two_sided.mark_price() == (2.2, "midpoint")
+    assert two_sided.paper_price("buy") == (2.4, "ask")
+    assert two_sided.paper_price("sell") == (2.0, "bid")
+    assert one_sided.paper_price("buy") == (2.1, "last")
+    assert crossed.mark_price() == (2.1, "last")
 
 
 def test_build_vol_surface_reports_no_price_data(monkeypatch):

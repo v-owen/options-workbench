@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from .core import _as_float, _default_dividend_yield, _default_rate, bsm_greeks
+from .core import _as_float, _default_dividend_yield, _default_rate, bsm_greeks, implied_vol
 from .live_futu import FutuLive, normalize_code
 
 Market = Literal["US", "HK"]
@@ -39,12 +39,22 @@ class Quote:
     time_label: str = "Update"
     delta: float | None = None
     multiplier: int | None = None
+    delta_basis: str | None = None
+
+    def midpoint(self) -> float | None:
+        if self.bid is None or self.ask is None or not 0 < self.bid <= self.ask:
+            return None
+        return (self.bid + self.ask) / 2
+
+    def mark_price(self) -> tuple[float | None, str]:
+        midpoint = self.midpoint()
+        last = self.last if self.last is not None and self.last > 0 else None
+        return (midpoint, "midpoint") if midpoint is not None else (last, "last")
 
     def paper_price(self, side: str) -> tuple[float | None, str]:
-        if self.bid is not None and self.ask is not None and self.bid > self.ask:
-            return self.last, "last"
-        price = self.ask if side == "buy" else self.bid
-        return (price, "ask" if side == "buy" else "bid") if price is not None else (self.last, "last")
+        if self.midpoint() is None:
+            return self.mark_price()
+        return (self.ask, "ask") if side == "buy" else (self.bid, "bid")
 
 
 @dataclass(frozen=True)
@@ -98,14 +108,16 @@ def _strike(value) -> Decimal:
 
 
 def _futu_quote(row, contract: Contract | None = None) -> Quote:
+    delta = _delta(row.get("option_delta"), contract.option_type) if contract else None
     return Quote(
         bid=_positive(row.get("bid_price")),
         ask=_positive(row.get("ask_price")),
         last=_positive(row.get("last_price")),
         as_of=_timestamp(row.get("update_time"), "HK"),
         time_label="Broker update",
-        delta=_delta(row.get("option_delta"), contract.option_type) if contract else None,
+        delta=delta,
         multiplier=_contract_size(row.get("option_contract_size")) if contract else None,
+        delta_basis="Futu" if delta is not None else None,
     )
 
 
@@ -148,7 +160,12 @@ def _yahoo_underlying(ticker, info) -> Quote:
             last = _positive(closes.iloc[-1])
             as_of = _timestamp(closes.index[-1], "US")
             time_label = "Last 5-minute bar"
-    quote = Quote(_positive(info.get("bid")), _positive(info.get("ask")), last, as_of, time_label)
+    bid = _positive(info.get("bid"))
+    ask = _positive(info.get("ask"))
+    if bid is not None and ask is not None and last is not None and not bid <= last <= ask:
+        # Yahoo occasionally combines a stale last trade with unrelated bid/ask fields.
+        bid = ask = None
+    quote = Quote(bid, ask, last, as_of, time_label)
     if quote.last is None and quote.bid is None and quote.ask is None:
         raise ValueError("Yahoo Finance returned no underlying price.")
     return quote
@@ -158,16 +175,26 @@ def _yahoo_option(ticker, contract: Contract, row, spot: float | None, rate: flo
     underlying_root = re.sub(r"[^A-Z0-9]", "", ticker)
     option_root = re.sub(r"[^A-Z0-9]", "", str(row.get("contractSymbol", ""))[:-15])
     multiplier = {"REGULAR": 100, "MINI": 10}.get(row.get("contractSize")) if option_root == underlying_root else None
-    iv = _positive(row.get("impliedVolatility"))
+    bid = _positive(row.get("bid"))
+    ask = _positive(row.get("ask"))
+    last = _positive(row.get("lastPrice"))
+    quote = Quote(bid, ask, last)
+    option_price, price_basis = quote.mark_price()
     expiry_close = datetime.combine(contract.expiry, time(16), MARKET_ZONE["US"])
     years = (expiry_close - datetime.now(UTC)).total_seconds() / (365 * 86400)
     delta = None
-    if spot and iv and years > 0:
-        greeks = bsm_greeks(contract.option_type, spot, float(contract.strike), years, rate, dividend, iv)
-        delta = _delta(greeks["delta"], contract.option_type)
+    delta_basis = None
+    if spot and option_price and years > 0:
+        iv = float(implied_vol(
+            contract.option_type, option_price, spot, float(contract.strike), years, rate, dividend,
+        ))
+        if math.isfinite(iv):
+            greeks = bsm_greeks(contract.option_type, spot, float(contract.strike), years, rate, dividend, iv)
+            delta = _delta(greeks["delta"], contract.option_type)
+            delta_basis = f"{price_basis} IV" if delta is not None else None
     return Quote(
-        _positive(row.get("bid")), _positive(row.get("ask")), _positive(row.get("lastPrice")),
-        _timestamp(row.get("lastTradeDate"), "US"), "Last trade", delta, multiplier,
+        bid, ask, last, _timestamp(row.get("lastTradeDate"), "US"), "Last trade",
+        delta, multiplier, delta_basis,
     )
 
 
@@ -210,7 +237,12 @@ def _strike_text(value) -> str:
 
 
 def _choice_payload(source: str, expiries: list[str], selected: str, strikes, spot=None) -> dict:
-    strike_values = sorted({_as_float(value) for value in strikes if _as_float(value) > 0})
+    strike_values = []
+    for raw_value in strikes:
+        value = _as_float(raw_value)
+        if value > 0:
+            strike_values.append(value)
+    strike_values = sorted(set(strike_values))
     if not strike_values:
         raise ValueError("No strikes are available for this expiry and option type.")
     spot = _positive(spot)

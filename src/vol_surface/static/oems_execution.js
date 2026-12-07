@@ -1,4 +1,4 @@
-import { optionSnapshot } from "/static/oems_market.js?v=0.3.1";
+import { optionSnapshot } from "/static/oems_market.js?v=0.3.2";
 
 const $ = (id) => document.getElementById(id);
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });

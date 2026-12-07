@@ -445,9 +445,9 @@ def route_to_mock_exchange(order_id: UUID, request: OrderRevision):
         return _order_payload(_find_order(db, order_id))
 
 
-def _get_snapshot(instrument: Instrument, contracts=()) -> Snapshot:
+def _market_data_result(provider, *args):
     try:
-        return market_snapshot(instrument.market, instrument.symbol, contracts)
+        return provider(*args)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except ImportError as exc:
@@ -456,6 +456,10 @@ def _get_snapshot(instrument: Instrument, contracts=()) -> Snapshot:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(502, f"Market data request failed ({type(exc).__name__}).") from exc
+
+
+def _get_snapshot(instrument: Instrument, contracts=()) -> Snapshot:
+    return _market_data_result(market_snapshot, instrument.market, instrument.symbol, contracts)
 
 
 def _snapshot_payload(instrument: Instrument, snapshot: Snapshot) -> dict:
@@ -491,16 +495,9 @@ def option_quote(request: OptionInstrument):
 
 @router.post("/market/options")
 def option_choices(request: OptionLookup):
-    try:
-        choices = available_contracts(request.market, request.symbol, request.expiry, request.option_type)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except ImportError as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except (ConnectionError, RuntimeError) as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(502, f"Market data request failed ({type(exc).__name__}).") from exc
+    choices = _market_data_result(
+        available_contracts, request.market, request.symbol, request.expiry, request.option_type,
+    )
     return {
         "market": request.market,
         "symbol": request.symbol,
@@ -544,6 +541,7 @@ def preview_hedge(request: Instrument):
             "strike": str(contract.strike),
             "contracts": quantity,
             "delta": delta,
+            "delta_basis": quote.delta_basis if quote else None,
             "multiplier": multiplier,
             "stock_delta": quantity * multiplier * delta if multiplier is not None and delta is not None else None,
         })
