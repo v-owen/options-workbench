@@ -102,7 +102,7 @@ export async function request(path, method = "GET", data) {
       ? body.detail.map((field) => `${field.loc.at(-1)}: ${field.msg}`).join(" · ")
       : body.detail;
     const explanation = response.status === 404 && detail === "Not Found"
-      ? "The order service is not running. Restart Options Workbench, then refresh this page."
+      ? "The running app does not have this feature yet. Restart Options Workbench, then refresh this page."
       : detail || `HTTP ${response.status}`;
     throw new Error(explanation, { cause: response.status });
   }
