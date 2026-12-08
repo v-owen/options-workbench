@@ -14,7 +14,7 @@ import pandas as pd
 from .core import build_vol_surface
 from .live_futu import DEFAULT_HOST, DEFAULT_PORT, build_vol_surface_futu
 
-__all__ = ["SurfaceResult", "build_surface", "SOURCE_TAGS"]
+__all__ = ["SOURCE_TAGS", "SurfaceResult", "build_surface"]
 
 SOURCE_TAGS = {"yfinance": "yfinance", "futu": "futu live"}
 
@@ -59,6 +59,8 @@ def build_surface(
     Raises ``ValueError`` for an unknown source; data problems are raised by the
     underlying builders.
     """
+    if max_spread == 0:
+        max_spread = None
     if source == "futu":
         df, spot, rate, q = build_vol_surface_futu(
             ticker,
@@ -73,7 +75,6 @@ def build_surface(
             port=port,
         )
     elif source == "yfinance":
-        # yfinance has no "auto": it always falls back to last internally.
         df, spot, rate, q = build_vol_surface(
             ticker,
             option_type=option_type,
@@ -81,7 +82,8 @@ def build_surface(
             max_tenor_days=max_days,
             min_oi=min_oi,
             min_volume=min_volume,
-            use="mid" if use == "auto" else use,
+            use=use,
+            max_spread=max_spread,
         )
     else:
         raise ValueError(f"unknown source {source!r}; expected 'yfinance' or 'futu'")

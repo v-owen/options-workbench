@@ -9,7 +9,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from .market_data import MARKET_CURRENCY, MARKET_ZONE, Contract, Market, Quote, market_snapshot
+from .market_data import (
+    MARKET_CURRENCY,
+    MARKET_ZONE,
+    Contract,
+    Market,
+    Quote,
+    market_snapshot,
+)
 from .mock_exchange import current_books
 
 MarkMode = Literal["local", "market"]
@@ -68,7 +75,8 @@ def _symbol(market: Market, symbol: str) -> str:
 
 def _key(row: sqlite3.Row, scale: int) -> Instrument:
     return Instrument(
-        row["market"], _symbol(row["market"], row["symbol"]),
+        row["market"],
+        _symbol(row["market"], row["symbol"]),
         Contract(date.fromisoformat(row["expiry"]), Decimal(row["strike"]) / scale, row["option_type"]),
     )
 
@@ -95,7 +103,9 @@ def read_inventory(db: sqlite3.Connection, scale: int) -> Inventory:
         sizes[instrument] = 1
         if row["midpoint_twice"] is not None:
             marks[instrument] = Mark(
-                Decimal(row["midpoint_twice"]) / (2 * scale), row["source"], "hedge snapshot midpoint",
+                Decimal(row["midpoint_twice"]) / (2 * scale),
+                row["source"],
+                "hedge snapshot midpoint",
                 row["quote_as_of"] or row["fetched_at"],
             )
     for row in current_books(db):
@@ -103,7 +113,10 @@ def read_inventory(db: sqlite3.Connection, scale: int) -> Inventory:
         if instrument in positions:
             sizes[instrument] = row["multiplier"]
             marks[instrument] = Mark(
-                Decimal(row["bid"] + row["ask"]) / (2 * scale), "Mock exchange", "midpoint", row["published_at"],
+                Decimal(row["bid"] + row["ask"]) / (2 * scale),
+                "Mock exchange",
+                "midpoint",
+                row["published_at"],
             )
     return Inventory(dict(positions), sizes, marks)
 
@@ -126,13 +139,15 @@ def _summaries(rows: list[dict]) -> list[dict]:
         realized = [Decimal(row["realized_pnl"]) for row in group if row["realized_pnl"] is not None]
         opened = [row for row in group if row["quantity"]]
         unrealized = [Decimal(row["unrealized_pnl"]) for row in opened if row["unrealized_pnl"] is not None]
-        summaries.append({
-            "currency": currency,
-            "realized_pnl": _text(sum(realized, Decimal(0))) if realized else None,
-            "unrealized_pnl": _text(sum(unrealized, Decimal(0))) if unrealized or not opened else None,
-            "realized_coverage": [len(realized), len(group)],
-            "mark_coverage": [len(unrealized), len(opened)],
-        })
+        summaries.append(
+            {
+                "currency": currency,
+                "realized_pnl": _text(sum(realized, Decimal(0))) if realized else None,
+                "unrealized_pnl": _text(sum(unrealized, Decimal(0))) if unrealized or not opened else None,
+                "realized_coverage": [len(realized), len(group)],
+                "mark_coverage": [len(unrealized), len(opened)],
+            }
+        )
     return summaries
 
 
@@ -178,26 +193,42 @@ def report(inventory: Inventory, mode: MarkMode, *, load=market_snapshot) -> dic
         contract = instrument.option
         multiplier = sizes.get(instrument)
         mark = marks.get(instrument) if position.quantity else None
-        realized = position.realized_per_multiplier * multiplier if multiplier else (
-            Decimal(0) if not position.closing_units else None
+        realized = (
+            position.realized_per_multiplier * multiplier
+            if multiplier
+            else (Decimal(0) if not position.closing_units else None)
         )
-        unrealized = (mark.price - position.average) * position.quantity * multiplier if mark and multiplier else (
-            Decimal(0) if not position.quantity else None
+        unrealized = (
+            (mark.price - position.average) * position.quantity * multiplier
+            if mark and multiplier
+            else (Decimal(0) if not position.quantity else None)
         )
         issue = issues.get(instrument)
         if not issue and multiplier is None:
             issue = "Contract multiplier unavailable"
         if not issue and position.quantity and mark is None:
             issue = "Mark unavailable"
-        rows.append({
-            "market": instrument.market, "symbol": instrument.symbol, "currency": MARKET_CURRENCY[instrument.market],
-            "expiry": contract.expiry.isoformat() if contract else None,
-            "strike": _text(contract.strike) if contract else None,
-            "option_type": contract.option_type if contract else None,
-            "quantity": position.quantity, "multiplier": multiplier, "average_cost": _text(position.average),
-            "mark": _text(mark.price) if mark else None, "mark_source": mark.source if mark else None,
-            "mark_basis": mark.basis if mark else None, "mark_as_of": mark.as_of if mark else None,
-            "realized_pnl": _text(realized), "unrealized_pnl": _text(unrealized), "issue": issue,
-        })
-    rows.sort(key=lambda row: (not row["quantity"], row["market"], row["symbol"], row["expiry"] or "", row["strike"] or ""))
+        rows.append(
+            {
+                "market": instrument.market,
+                "symbol": instrument.symbol,
+                "currency": MARKET_CURRENCY[instrument.market],
+                "expiry": contract.expiry.isoformat() if contract else None,
+                "strike": _text(contract.strike) if contract else None,
+                "option_type": contract.option_type if contract else None,
+                "quantity": position.quantity,
+                "multiplier": multiplier,
+                "average_cost": _text(position.average),
+                "mark": _text(mark.price) if mark else None,
+                "mark_source": mark.source if mark else None,
+                "mark_basis": mark.basis if mark else None,
+                "mark_as_of": mark.as_of if mark else None,
+                "realized_pnl": _text(realized),
+                "unrealized_pnl": _text(unrealized),
+                "issue": issue,
+            }
+        )
+    rows.sort(
+        key=lambda row: (not row["quantity"], row["market"], row["symbol"], row["expiry"] or "", row["strike"] or "")
+    )
     return {"positions": rows, "summary": _summaries(rows)}

@@ -311,7 +311,7 @@
           </select>
         </div>
         <div class="field">
-          <label for="maxSpread">Max rel. spread</label>
+          <label for="maxSpread">Max relative spread (0 = off)</label>
           <input id="maxSpread" type="number" min="0" max="10" step="0.05" value="0.75" />
         </div>
       </div>
@@ -996,11 +996,18 @@ import { initRisk } from "/static/risk.js?v=0.3.1";
       : `— ${d.table.length} rows`;
     for (const row of shown) {
       const tr = document.createElement("tr");
-      tr.innerHTML =
-        `<td>${row.expiry}</td><td>${row.days}</td><td>${fmt(row.K, 2)}</td>` +
-        `<td>${fmt(row.moneyness, 3)}</td><td>${fmt(row.bid, 2)}</td><td>${fmt(row.ask, 2)}</td>` +
-        `<td>${fmt(row.mid, 2)}</td><td><b>${(row.iv * 100).toFixed(1)}%</b></td>` +
-        (hasFutuIv ? `<td>${row.futu_iv === null ? "–" : (row.futu_iv * 100).toFixed(1) + "%"}</td>` : "");
+      const values = [
+        row.expiry, row.days, fmt(row.K, 2), fmt(row.moneyness, 3),
+        fmt(row.bid, 2), fmt(row.ask, 2), fmt(row.mid, 2),
+      ];
+      for (const value of values) tr.insertCell().textContent = value;
+      const ivCell = tr.insertCell();
+      const iv = document.createElement("b");
+      iv.textContent = `${(row.iv * 100).toFixed(1)}%`;
+      ivCell.append(iv);
+      if (hasFutuIv) {
+        tr.insertCell().textContent = row.futu_iv === null ? "–" : `${(row.futu_iv * 100).toFixed(1)}%`;
+      }
       const order = document.createElement("button");
       order.type = "button";
       order.className = "chip";

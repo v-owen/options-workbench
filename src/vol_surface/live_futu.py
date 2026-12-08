@@ -29,17 +29,18 @@ import math
 import socket
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from .core import _as_float, finalize_surface
+from .core import _as_float, _expiry_metrics, _option_flag, finalize_surface
 
 __all__ = [
+    "DEFAULT_HOST",
+    "DEFAULT_PORT",
     "FutuLive",
     "build_vol_surface_futu",
     "normalize_code",
-    "DEFAULT_HOST",
-    "DEFAULT_PORT",
 ]
 
 DEFAULT_HOST = "127.0.0.1"
@@ -77,14 +78,11 @@ def normalize_code(ticker: str) -> str:
         return f"HK.{int(t):05d}"
 
     raise ValueError(
-        f"cannot map {ticker!r} to a Futu code; pass an explicit market prefix "
-        f"(e.g. 'HK.00700' or 'US.SPY')"
+        f"cannot map {ticker!r} to a Futu code; pass an explicit market prefix (e.g. 'HK.00700' or 'US.SPY')"
     )
 
 
-def _connection_error(
-    host: str, port: int, exc: Exception | None = None
-) -> ConnectionError:
+def _connection_error(host: str, port: int, exc: Exception | None = None) -> ConnectionError:
     reason = f" ({exc})" if exc else ""
     return ConnectionError(
         f"cannot reach Futu OpenD at {host}:{port}{reason}.\n"
@@ -139,7 +137,7 @@ class FutuLive:
         except Exception:
             pass
 
-    def __enter__(self) -> "FutuLive":
+    def __enter__(self) -> FutuLive:
         return self
 
     def __exit__(self, *exc_info) -> None:
@@ -155,10 +153,7 @@ class FutuLive:
     @staticmethod
     def _is_rate_limit(err: Exception) -> bool:
         msg = str(err).lower()
-        return any(
-            hint in msg
-            for hint in ("frequency", "too high", "too many", "rate", "exceed", "limit")
-        )
+        return any(hint in msg for hint in ("frequency", "too high", "too many", "rate", "exceed", "limit"))
 
     def _retry(self, fn, attempts: int = 3):
         """Run ``fn``, backing off when OpenD reports a quota breach.
@@ -166,7 +161,7 @@ class FutuLive:
         Futu allows 10 ``get_option_chain`` calls per 30 seconds, so building two
         surfaces back to back trips it. Waiting beats failing.
         """
-        delay = 4.0
+        delay = 10.0
         attempts = max(1, attempts)
         for attempt in range(attempts):
             try:
@@ -190,9 +185,7 @@ class FutuLive:
         for i in range(0, len(codes), _SNAPSHOT_BATCH):
             batch = codes[i : i + _SNAPSHOT_BATCH]
             data = self._retry(
-                lambda b=batch: self._check(
-                    *self.ctx.get_market_snapshot(b), what="get_market_snapshot"
-                )
+                lambda b=batch: self._check(*self.ctx.get_market_snapshot(b), what="get_market_snapshot")
             )
             frames.append(data)
             if i + _SNAPSHOT_BATCH < len(codes):
@@ -235,7 +228,7 @@ class FutuLive:
         self._check(ret, data, "get_option_expiration_date")
         if data is None or data.empty:
             return []
-        today = datetime.now().date()
+        today = datetime.now(ZoneInfo("Asia/Hong_Kong")).date()
         out = []
         for val in data["strike_time"].tolist():
             exp = str(val)[:10]
@@ -250,9 +243,7 @@ class FutuLive:
         """Option contracts expiring between ``start`` and ``end`` (inclusive)."""
         return self._retry(
             lambda: self._check(
-                *self.ctx.get_option_chain(
-                    code, start=start, end=end, option_type=option_type.upper()
-                ),
+                *self.ctx.get_option_chain(code, start=start, end=end, option_type=option_type.upper()),
                 what=f"get_option_chain({start}..{end})",
             )
         )
@@ -292,7 +283,14 @@ def build_vol_surface_futu(
     ``(ask-bid)/mid`` exceeds the cap (``None`` disables); a 10/33 quote is not
     a price discovery event, it is a placeholder.
     """
-    flag = "c" if option_type.lower().startswith("c") else "p"
+    if use not in {"mid", "auto", "last"}:
+        raise ValueError("use must be 'mid', 'auto', or 'last'")
+    if max_spread is not None and max_spread < 0:
+        raise ValueError("max_spread cannot be negative")
+    if max_spread == 0:
+        max_spread = None
+
+    flag = _option_flag(option_type)
     futu_option_type = "CALL" if flag == "c" else "PUT"
     code = normalize_code(ticker)
 
@@ -307,16 +305,13 @@ def build_vol_surface_futu(
         if max_expiries:
             expiries = expiries[:max_expiries]
 
-        now = datetime.now()
         rows: list[dict] = []
         errors: list[str] = []
         for idx, exp in enumerate(expiries):
             try:
-                exp_dt = datetime.strptime(exp, "%Y-%m-%d")
+                days, T = _expiry_metrics(exp, "Asia/Hong_Kong")
             except ValueError:
                 continue
-            days = (exp_dt - now).days
-            T = days / 365.0
             if T <= 0:
                 continue
             if max_tenor_days and days > max_tenor_days:
@@ -362,9 +357,10 @@ def build_vol_surface_futu(
                 if oi < min_oi or vol < min_volume:
                     continue
 
+                two_sided = bid > 0 and ask > 0 and bid <= ask
                 if use == "last":
                     price = last
-                elif bid > 0 and ask > 0:
+                elif two_sided:
                     price = 0.5 * (bid + ask)
                 elif use == "auto":
                     price = last  # market closed / no two-sided quote yet
@@ -373,15 +369,9 @@ def build_vol_surface_futu(
                 if price <= 0:
                     continue
 
-                # A quote at or below intrinsic is stale; inverting it yields junk.
-                intrinsic = max(S0 - strike, 0.0) if flag == "c" else max(strike - S0, 0.0)
-                if price <= intrinsic:
-                    continue
-
                 # Wide two-sided books are placeholders, not prices.
-                if max_spread is not None and bid > 0 and ask > 0:
-                    if (ask - bid) / price > max_spread:
-                        continue
+                if max_spread is not None and two_sided and (ask - bid) / price > max_spread:
+                    continue
 
                 broker_iv = _as_float(row.get("option_implied_volatility"), math.nan)
                 broker_delta = _as_float(row.get("option_delta"), math.nan)

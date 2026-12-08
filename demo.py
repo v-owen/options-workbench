@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Quick start: build and plot an implied-volatility surface.
 
 Run with:

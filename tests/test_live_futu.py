@@ -5,10 +5,12 @@ from __future__ import annotations
 import sys
 from datetime import date, timedelta
 from types import SimpleNamespace
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
 import pytest
+
 from vol_surface import live_futu
 from vol_surface.live_futu import FutuLive, build_vol_surface_futu, normalize_code
 
@@ -16,9 +18,7 @@ from vol_surface.live_futu import FutuLive, build_vol_surface_futu, normalize_co
 @pytest.fixture
 def fake_futu(monkeypatch):
     """Make the optional futu SDK importable without installing it."""
-    monkeypatch.setitem(
-        sys.modules, "futu", SimpleNamespace(OpenQuoteContext=object)
-    )
+    monkeypatch.setitem(sys.modules, "futu", SimpleNamespace(OpenQuoteContext=object))
 
 
 @pytest.mark.parametrize(
@@ -78,9 +78,7 @@ class _FakeCtx:
 
 def test_spot_falls_back_to_previous_close():
     live = FutuLive.__new__(FutuLive)
-    live.ctx = _FakeCtx(
-        [pd.DataFrame([{"last_price": np.nan, "prev_close_price": 12.5}])]
-    )
+    live.ctx = _FakeCtx([pd.DataFrame([{"last_price": np.nan, "prev_close_price": 12.5}])])
     assert live.spot("HK.00700") == 12.5
 
 
@@ -90,9 +88,27 @@ def test_global_state_wraps_broker_failures():
     assert live.global_state() == {"qot_logined": True}
 
 
+def test_rate_limit_retry_covers_the_thirty_second_window(monkeypatch):
+    live = FutuLive.__new__(FutuLive)
+    attempts = 0
+    delays = []
+
+    def limited_then_ready():
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise RuntimeError("frequency limit")
+        return "ready"
+
+    monkeypatch.setattr(live_futu.time, "sleep", delays.append)
+
+    assert live._retry(limited_then_ready) == "ready"
+    assert delays == [10.0, 20.0]
+
+
 class _FakeLive:
     quotes = pd.DataFrame()
-    strikes: dict[str, float] = {}
+    strikes: ClassVar[dict[str, float]] = {}
     expiry = (date.today() + timedelta(days=365)).isoformat()
 
     def __init__(self, *args, **kwargs):
@@ -193,3 +209,8 @@ def test_build_surface_futu_reports_empty_chain(fake_live):
     fake_live.quotes = fake_live.quotes.iloc[0:0]
     with pytest.raises(ValueError, match="No usable Futu options"):
         build_vol_surface_futu("0700", max_spread=None)
+
+
+def test_build_surface_futu_rejects_unknown_option_type(fake_live):
+    with pytest.raises(ValueError, match="option_type"):
+        build_vol_surface_futu("0700", option_type="banana")

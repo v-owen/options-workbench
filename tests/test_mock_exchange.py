@@ -20,15 +20,23 @@ def exchange(monkeypatch, tmp_path):
 @pytest.fixture
 def contract():
     return {
-        "market": "US", "symbol": "SPY", "expiry": (date.today() + timedelta(days=7)).isoformat(),
-        "strike": "700", "option_type": "call",
+        "market": "US",
+        "symbol": "SPY",
+        "expiry": (date.today() + timedelta(days=7)).isoformat(),
+        "strike": "700",
+        "option_type": "call",
     }
 
 
 def submit(client, contract, **terms):
     data = {
-        **contract, "id": str(uuid4()), "side": "buy", "order_type": "limit",
-        "quantity": 2, "limit_price": "2.2", **terms,
+        **contract,
+        "id": str(uuid4()),
+        "side": "buy",
+        "order_type": "limit",
+        "quantity": 2,
+        "limit_price": "2.2",
+        **terms,
     }
     response = client.post("/api/oems/orders", json=data)
     assert response.status_code == 201
@@ -37,8 +45,14 @@ def submit(client, contract, **terms):
 
 def book_terms(contract, **terms):
     return {
-        **contract, "id": str(uuid4()), "bid": "2", "ask": "2.5",
-        "bid_size": 5, "ask_size": 5, "multiplier": 100, **terms,
+        **contract,
+        "id": str(uuid4()),
+        "bid": "2",
+        "ask": "2.5",
+        "bid_size": 5,
+        "ask_size": 5,
+        "multiplier": 100,
+        **terms,
     }
 
 
@@ -80,9 +94,17 @@ def test_limit_queue_uses_price_then_time_and_keeps_partial_remainders(exchange,
     first = route(exchange, submit(exchange, contract, limit_price="2.2"))
     second = route(exchange, submit(exchange, contract, limit_price="2.2"))
     assert first["status"] == second["status"] == "working"
-    assert exchange.post(f"/api/oems/orders/{first['id']}/executions", json={
-        "quantity": 1, "price": "2.1", "revision": first["revision"],
-    }).status_code == 409
+    assert (
+        exchange.post(
+            f"/api/oems/orders/{first['id']}/executions",
+            json={
+                "quantity": 1,
+                "price": "2.1",
+                "revision": first["revision"],
+            },
+        ).status_code
+        == 409
+    )
 
     new_book = book_terms(contract, bid="1.8", ask="2.05", ask_size=3)
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -101,9 +123,14 @@ def test_amending_quantity_increase_loses_time_priority(exchange, contract):
     publish(exchange, book_terms(contract))
     first = route(exchange, submit(exchange, contract))
     second = route(exchange, submit(exchange, contract))
-    amended = exchange.patch(f"/api/oems/orders/{first['id']}", json={
-        "quantity": 3, "limit_price": "2.2", "revision": first["revision"],
-    })
+    amended = exchange.patch(
+        f"/api/oems/orders/{first['id']}",
+        json={
+            "quantity": 3,
+            "limit_price": "2.2",
+            "revision": first["revision"],
+        },
+    )
     assert amended.status_code == 200
     publish(exchange, book_terms(contract, bid="2.04", ask="2.15", ask_size=1))
     fills = exchange.get("/api/oems/blotter").json()["executions"]
@@ -136,9 +163,17 @@ def test_tca_uses_arrival_midpoint_and_notional_weights(exchange, contract):
     execution_book = publish(exchange, book_terms(contract, bid="1.8", ask="2"))
     sell = route(exchange, submit(exchange, contract, side="sell", quantity=1, limit_price="1.8"))
     manual = submit(exchange, contract)
-    assert exchange.post(f"/api/oems/orders/{manual['id']}/executions", json={
-        "revision": 1, "quantity": 1, "price": "2.05",
-    }).status_code == 201
+    assert (
+        exchange.post(
+            f"/api/oems/orders/{manual['id']}/executions",
+            json={
+                "revision": 1,
+                "quantity": 1,
+                "price": "2.05",
+            },
+        ).status_code
+        == 201
+    )
 
     report = exchange.get("/api/oems/tca").json()
     fills = {row["order_id"]: row for row in report["fills"]}
@@ -151,10 +186,15 @@ def test_tca_uses_arrival_midpoint_and_notional_weights(exchange, contract):
     assert fills[sell["id"]]["slippage_bps"] == "526.32"
     assert fills[manual["id"]]["arrival_mid"] is None
     assert fills[manual["id"]]["slippage_cost"] is None
-    assert report["summary"] == [{
-        "currency": "USD", "total_fills": 3, "benchmarked_fills": 2,
-        "slippage_cost": "-30", "weighted_slippage_bps": "-476.19",
-    }]
+    assert report["summary"] == [
+        {
+            "currency": "USD",
+            "total_fills": 3,
+            "benchmarked_fills": 2,
+            "slippage_cost": "-30",
+            "weighted_slippage_bps": "-476.19",
+        }
+    ]
     filtered = exchange.get("/api/oems/tca", params={"venue": "mock_exchange"}).json()
     assert len(filtered["fills"]) == 2
     assert exchange.get("/api/oems/tca", params={"market": "HK"}).json()["fills"] == []

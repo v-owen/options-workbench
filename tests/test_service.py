@@ -1,6 +1,7 @@
 """Shared surface facade tests."""
 
 import pytest
+
 from vol_surface import service
 from vol_surface.service import SurfaceResult
 
@@ -13,7 +14,7 @@ def _fake_builder(calls, df):
     return build
 
 
-def test_yfinance_maps_auto_to_mid(monkeypatch, surface_df):
+def test_yfinance_passes_price_policy_and_spread_through(monkeypatch, surface_df):
     calls: list[dict] = []
     monkeypatch.setattr(service, "build_vol_surface", _fake_builder(calls, surface_df))
 
@@ -27,7 +28,8 @@ def test_yfinance_maps_auto_to_mid(monkeypatch, surface_df):
             "max_tenor_days": None,
             "min_oi": 0.0,
             "min_volume": 0.0,
-            "use": "mid",
+            "use": "auto",
+            "max_spread": 0.75,
         }
     ]
     assert result.df is surface_df
@@ -39,9 +41,7 @@ def test_futu_passes_use_and_spread_through(monkeypatch, surface_df):
     calls: list[dict] = []
     monkeypatch.setattr(service, "build_vol_surface_futu", _fake_builder(calls, surface_df))
 
-    result = service.build_surface(
-        "00700", source="futu", use="auto", max_spread=None, option_type="put"
-    )
+    result = service.build_surface("00700", source="futu", use="auto", max_spread=None, option_type="put")
 
     assert calls[0]["ticker"] == "00700"
     assert calls[0]["use"] == "auto"
@@ -49,6 +49,15 @@ def test_futu_passes_use_and_spread_through(monkeypatch, surface_df):
     assert calls[0]["option_type"] == "put"
     assert result.tag == "futu live"
     assert result.label("00700") == "00700 · Test Corp [futu live]"
+
+
+def test_zero_spread_disables_the_filter(monkeypatch, surface_df):
+    calls: list[dict] = []
+    monkeypatch.setattr(service, "build_vol_surface_futu", _fake_builder(calls, surface_df))
+
+    service.build_surface("00700", source="futu", max_spread=0)
+
+    assert calls[0]["max_spread"] is None
 
 
 def test_unknown_source_is_rejected():

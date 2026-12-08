@@ -15,9 +15,11 @@ light, and handles dividends via the ``q`` continuous yield.
 from __future__ import annotations
 
 import time
-from datetime import datetime
+from datetime import UTC, date, datetime
+from datetime import time as datetime_time
 from functools import lru_cache
 from typing import Any, NamedTuple
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -26,18 +28,18 @@ from scipy.spatial import QhullError
 from scipy.stats import norm
 
 __all__ = [
-    "bsm_price",
-    "implied_vol",
-    "bsm_greeks",
-    "build_vol_surface",
-    "finalize_surface",
-    "plot_vol_surface",
-    "axis_label",
-    "ql_black_scholes",
-    "ql_heston_price",
     "X_CHOICES",
     "Y_CHOICES",
     "Z_CHOICES",
+    "axis_label",
+    "bsm_greeks",
+    "bsm_price",
+    "build_vol_surface",
+    "finalize_surface",
+    "implied_vol",
+    "plot_vol_surface",
+    "ql_black_scholes",
+    "ql_heston_price",
 ]
 
 
@@ -52,6 +54,15 @@ def _is_call(flag) -> np.ndarray | np.bool_:
     if arr.dtype.kind in ("U", "S"):
         return np.char.startswith(np.char.lower(arr.astype(str)), "c")
     return arr.astype(float) > 0
+
+
+def _option_flag(option_type: str) -> str:
+    normalized = option_type.strip().lower()
+    if normalized in {"c", "call"}:
+        return "c"
+    if normalized in {"p", "put"}:
+        return "p"
+    raise ValueError("option_type must be 'call' or 'put'")
 
 
 def _as_float(value, default: float = 0.0) -> float:
@@ -154,16 +165,8 @@ def bsm_greeks(flag, S, K, T, r, q, sigma) -> dict[str, np.ndarray]:
     delta = np.where(is_call, e_qt * nd1, -e_qt * n_nd1)
     gamma = e_qt * pdf_d1 / (S * sigma * sqrt_t)
     vega = S * e_qt * sqrt_t * pdf_d1 / 100.0  # per 1 vol point (0.01)
-    theta_call = (
-        -S * e_qt * pdf_d1 * sigma / (2.0 * sqrt_t)
-        - r * K * e_rt * nd2
-        + q * S * e_qt * nd1
-    )
-    theta_put = (
-        -S * e_qt * pdf_d1 * sigma / (2.0 * sqrt_t)
-        + r * K * e_rt * n_nd2
-        - q * S * e_qt * n_nd1
-    )
+    theta_call = -S * e_qt * pdf_d1 * sigma / (2.0 * sqrt_t) - r * K * e_rt * nd2 + q * S * e_qt * nd1
+    theta_put = -S * e_qt * pdf_d1 * sigma / (2.0 * sqrt_t) + r * K * e_rt * n_nd2 - q * S * e_qt * n_nd1
     theta = np.where(is_call, theta_call, theta_put) / 365.0  # per day
     rho = np.where(is_call, K * T * e_rt * nd2, -K * T * e_rt * n_nd2) / 100.0  # per 1%
 
@@ -227,14 +230,29 @@ def finalize_surface(
         raise ValueError(empty_error)
 
     df["moneyness"] = df["K"] / S0
-    df["iv"] = implied_vol(
-        flag, df["mid"].to_numpy(), S0, df["K"].to_numpy(), df["T"].to_numpy(), r, q
-    )
+    df["iv"] = implied_vol(flag, df["mid"].to_numpy(), S0, df["K"].to_numpy(), df["T"].to_numpy(), r, q)
     df = df[np.isfinite(df["iv"]) & (df["iv"] > 0)].reset_index(drop=True)
     if df.empty:
         raise ValueError(no_iv_error)
     df.attrs["name"] = name
     return df
+
+
+def _expiry_metrics(
+    expiry: str,
+    zone_name: str,
+    now: datetime | None = None,
+) -> tuple[int, float]:
+    """Calendar days and year fraction to the market's 16:00 expiry close."""
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None:
+        raise ValueError("now must include a timezone")
+    zone = ZoneInfo(zone_name)
+    expiry_date = date.fromisoformat(expiry)
+    close = datetime.combine(expiry_date, datetime_time(16), zone)
+    days = (expiry_date - current.astimezone(zone).date()).days
+    years = (close - current).total_seconds() / (365 * 86400)
+    return days, years
 
 
 def build_vol_surface(
@@ -247,6 +265,7 @@ def build_vol_surface(
     max_expiries: int | None = None,
     max_tenor_days: int | None = None,
     use: str = "mid",
+    max_spread: float | None = 0.75,
     delay: float = 0.15,
 ) -> tuple[pd.DataFrame, float, float, float]:
     """Pull full option chains for ``ticker`` and compute IV per strike/tenor.
@@ -257,6 +276,13 @@ def build_vol_surface(
     ``df.attrs["name"]``, so the return signature stays unchanged.
     """
     import yfinance as yf
+
+    if use not in {"mid", "auto", "last"}:
+        raise ValueError("use must be 'mid', 'auto', or 'last'")
+    if max_spread is not None and max_spread < 0:
+        raise ValueError("max_spread cannot be negative")
+    if max_spread == 0:
+        max_spread = None
 
     t = yf.Ticker(ticker)
     hist = t.history(period="5d", auto_adjust=False)
@@ -280,20 +306,17 @@ def build_vol_surface(
     if q is None:
         q = _default_dividend_yield(t, S0)
 
-    flag = "c" if option_type.lower().startswith("c") else "p"
+    flag = _option_flag(option_type)
     expiries = list(t.options)
     if max_expiries:
         expiries = expiries[:max_expiries]
 
-    now = datetime.now()
     frames: list[pd.DataFrame] = []
     for exp in expiries:
         try:
-            exp_dt = datetime.strptime(exp, "%Y-%m-%d")
+            days, T = _expiry_metrics(exp, "America/New_York")
         except ValueError:
             continue
-        days = (exp_dt - now).days
-        T = days / 365.0
         if T <= 0:
             continue
         if max_tenor_days and days > max_tenor_days:
@@ -316,20 +339,18 @@ def build_vol_surface(
         oi = pd.to_numeric(frame["openInterest"], errors="coerce").fillna(0.0)
         vol = pd.to_numeric(frame["volume"], errors="coerce").fillna(0.0)
 
+        two_sided = (bid > 0) & (ask > 0) & (bid <= ask)
+        midpoint = 0.5 * (bid + ask)
         if use == "last":
             price = last
+        elif use == "auto":
+            price = midpoint.where(two_sided, last)
         else:
-            # Mid when both sides are quoted, otherwise fall back to last trade
-            # (after-hours chains often have no live quote).
-            two_sided = (bid > 0) & (ask > 0)
-            price = (0.5 * (bid + ask)).where(two_sided, last)
+            price = midpoint.where(two_sided)
 
-        keep = (
-            strike.gt(0)
-            & price.gt(0)
-            & oi.ge(min_oi)
-            & vol.ge(min_volume)
-        )
+        keep = strike.gt(0) & price.gt(0) & oi.ge(min_oi) & vol.ge(min_volume)
+        if max_spread is not None:
+            keep &= ~two_sided | ((ask - bid) / midpoint).le(max_spread)
         if not keep.any():
             continue
 
@@ -422,8 +443,7 @@ def plot_vol_surface(
     for name, col in (("x", x), ("y", y), ("z", z)):
         if col not in df.columns:
             raise ValueError(
-                f"axis {name}={col!r} is not in this dataset. "
-                f"Available columns: {', '.join(sorted(df.columns))}"
+                f"axis {name}={col!r} is not in this dataset. Available columns: {', '.join(sorted(df.columns))}"
             )
     if x == y:
         raise ValueError("x and y must be two different fields")
@@ -435,9 +455,7 @@ def plot_vol_surface(
             "Pick one strike field (moneyness/K) and one tenor field (days/T)."
         )
     if method not in ("linear", "nearest", "cubic"):
-        raise ValueError(
-            f"method must be 'linear', 'nearest' or 'cubic', got {method!r}"
-        )
+        raise ValueError(f"method must be 'linear', 'nearest' or 'cubic', got {method!r}")
     gx_n, gy_n = grid_size
     if gx_n < 2 or gy_n < 2:
         raise ValueError("grid_size needs at least 2 points on each axis")
@@ -452,9 +470,7 @@ def plot_vol_surface(
     if xv.size < 4:
         raise ValueError(f"only {xv.size} usable points to build a {x} x {y} surface")
     if np.unique(xv).size < 2 or np.unique(yv).size < 2:
-        raise ValueError(
-            f"need at least 2 distinct {x} values and 2 distinct {y} values to interpolate"
-        )
+        raise ValueError(f"need at least 2 distinct {x} values and 2 distinct {y} values to interpolate")
 
     gx = np.linspace(xv.min(), xv.max(), gx_n)
     gy = np.linspace(yv.min(), yv.max(), gy_n)
@@ -463,9 +479,10 @@ def plot_vol_surface(
         gz = griddata((xv, yv), zv, (gx_grid, gy_grid), method=method)
     except QhullError as exc:
         raise ValueError(
-            f"Can't interpolate {x!r} × {y!r} as a surface for these quotes. "
+            f"Can't interpolate {x!r} x {y!r} as a surface for these quotes. "
             "Choose other axes, such as strike and days to expiry."
         ) from exc
+    gz = np.clip(gz, np.nanmin(zv), np.nanmax(zv))
 
     z_title = axis_label(z)
     z_short = _axis_short(z)
@@ -551,7 +568,7 @@ def _ql_setup(flag, S, K, T, r, q) -> _QLSetup:
     ql.Settings.instance().evaluationDate = today
     day_count = ql.Actual365Fixed()
     calendar = ql.NullCalendar()
-    expiry = today + int(round(float(T) * 365))
+    expiry = today + round(float(T) * 365)
 
     is_call = bool(_is_call(flag))
     payoff = ql.PlainVanillaPayoff(ql.Option.Call if is_call else ql.Option.Put, float(K))

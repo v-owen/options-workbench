@@ -1,10 +1,13 @@
 """Pricing, IV inversion and plotting tests."""
 
+from datetime import UTC, datetime
+
 import numpy as np
-import pandas as pd
 import pytest
+
 from vol_surface.core import (
     _as_float,
+    _expiry_metrics,
     axis_label,
     bsm_greeks,
     bsm_price,
@@ -54,6 +57,18 @@ def test_implied_vol_rejects_prices_above_theoretical_value():
     puts = implied_vol("p", [100.0, 101.0], S=100.0, K=100.0, T=0.5, r=0.0, q=0.0)
     assert np.isnan(calls).all()
     assert np.isnan(puts).all()
+
+
+def test_expiry_metrics_keep_zero_dte_until_market_close():
+    before_close = datetime(2026, 12, 8, 20, 0, tzinfo=UTC)
+    after_close = datetime(2026, 12, 8, 22, 0, tzinfo=UTC)
+
+    days, years = _expiry_metrics("2026-12-08", "America/New_York", before_close)
+    _, expired_years = _expiry_metrics("2026-12-08", "America/New_York", after_close)
+
+    assert days == 0
+    assert years == pytest.approx(1 / (365 * 24))
+    assert expired_years < 0
 
 
 def test_greeks_put_call_parity():
@@ -135,9 +150,7 @@ def test_finalize_surface_raises_readable_errors():
         }
     ]
     with pytest.raises(ValueError, match="no usable vol"):
-        finalize_surface(
-            bad, 100.0, 0.03, 0.0, "c", empty_error="empty", no_iv_error="no usable vol"
-        )
+        finalize_surface(bad, 100.0, 0.03, 0.0, "c", empty_error="empty", no_iv_error="no usable vol")
 
 
 def test_axis_label_falls_back_to_raw_field():
@@ -169,3 +182,7 @@ def test_plot_builds_a_surface_trace(surface_df):
     fig = plot_vol_surface(surface_df, 100.0, x="moneyness", y="T", z="iv")
     assert len(fig.data) == 2  # surface + observed points
     assert fig.data[0].type == "surface"
+    observed = surface_df["iv"]
+    surface = np.asarray(fig.data[0].z, dtype=float)
+    assert np.nanmin(surface) >= observed.min()
+    assert np.nanmax(surface) <= observed.max()

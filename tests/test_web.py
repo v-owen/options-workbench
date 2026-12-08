@@ -2,6 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+
 from vol_surface import web
 from vol_surface.service import SurfaceResult
 
@@ -76,18 +77,31 @@ def test_type_query_is_forwarded(monkeypatch, client, fake_result):
     assert captured["option_type"] == "put"
 
 
+def test_zero_spread_disables_filter_before_cache_and_build(monkeypatch, client, fake_result):
+    captured: dict = {}
+
+    def build(*args, **kwargs):
+        captured.update(kwargs)
+        return fake_result
+
+    monkeypatch.setattr(web, "build_surface", build)
+
+    response = client.get("/api/surface", params={"ticker": "SPY", "max_spread": 0})
+
+    assert response.status_code == 200
+    assert captured["max_spread"] is None
+
+
 @pytest.mark.parametrize(
     ("error", "status", "needle"),
     [
         (ValueError("bad data"), 422, "bad data"),
-        (ImportError("missing dependency"), 500, "missing dependency"),
+        (ImportError("missing dependency"), 503, "missing dependency"),
         (ConnectionError("OpenD is down"), 503, "OpenD is down"),
         (TimeoutError("slow broker"), 502, "TimeoutError"),
     ],
 )
-def test_build_errors_map_to_readable_http_errors(
-    monkeypatch, client, error, status, needle
-):
+def test_build_errors_map_to_readable_http_errors(monkeypatch, client, error, status, needle):
     def boom(*args, **kwargs):
         raise error
 

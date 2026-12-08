@@ -94,7 +94,7 @@ def _cache_get(key: tuple) -> dict | None:
         hit = _cache.get(key)
         if hit is None:
             return None
-        if (time.time() - hit[0]) < CACHE_TTL:
+        if (time.monotonic() - hit[0]) < CACHE_TTL:
             return hit[1]
         _cache.pop(key, None)
     return None
@@ -105,7 +105,7 @@ def _cache_put(key: tuple, payload: dict) -> None:
         if len(_cache) >= CACHE_MAX:
             oldest = min(_cache, key=lambda k: _cache[k][0])
             _cache.pop(oldest, None)
-        _cache[key] = (time.time(), payload)
+        _cache[key] = (time.monotonic(), payload)
 
 
 def _round(value, ndigits: int = 6):
@@ -172,7 +172,7 @@ def _build(request: SurfaceRequest, x: str, y: str, z: str) -> dict:
         "spot": _round(result.spot, 4),
         "r": _round(result.rate, 6),
         "q": _round(result.dividend_yield, 6),
-        "count": int(len(df)),
+        "count": len(df),
         "expiries": int(df["expiry"].nunique()),
         "iv_min": _round(df["iv"].min(), 4),
         "iv_median": _round(df["iv"].median(), 4),
@@ -203,6 +203,8 @@ def api_surface(
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker is required")
 
+    if max_spread == 0:
+        max_spread = None
     request = SurfaceRequest(
         ticker=ticker,
         source=source,
@@ -232,7 +234,7 @@ def api_surface(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ImportError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ConnectionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # network / broker hiccup
@@ -276,22 +278,19 @@ def _probe_futu() -> tuple[bool, str]:
     except RuntimeError as exc:
         return False, f"OpenD not ready: {exc}"
     except Exception as exc:
-        return False, (
-            f"OpenD unreachable ({exc.__class__.__name__}) — "
-            "run ./scripts/futu_tunnel.sh open"
-        )
+        return False, (f"OpenD unreachable ({exc.__class__.__name__}) — run ./scripts/futu_tunnel.sh open")
 
 
 def _futu_status() -> tuple[bool, str]:
     global _futu_probe
     with _futu_probe_lock:
         cached = _futu_probe
-    if cached and (time.time() - cached[0]) < 30:
+    if cached and (time.monotonic() - cached[0]) < 30:
         return cached[1], cached[2]
 
     result = _probe_futu()
     with _futu_probe_lock:
-        _futu_probe = (time.time(), *result)
+        _futu_probe = (time.monotonic(), *result)
     return result
 
 

@@ -45,10 +45,20 @@ def _marks() -> list[Mark]:
         years = (30 - minute / 1440) / 365
         model = ("call", spot, STRIKE, years, RATE, DIVIDEND_YIELD, iv)
         greeks = bsm_greeks(*model)
-        marks.append(Mark(
-            minute, time, event, spot, iv, float(bsm_price(*model)),
-            float(greeks["delta"]), float(greeks["gamma"]), float(greeks["vega"]), float(greeks["theta"]),
-        ))
+        marks.append(
+            Mark(
+                minute,
+                time,
+                event,
+                spot,
+                iv,
+                float(bsm_price(*model)),
+                float(greeks["delta"]),
+                float(greeks["gamma"]),
+                float(greeks["vega"]),
+                float(greeks["theta"]),
+            )
+        )
     return marks
 
 
@@ -77,8 +87,13 @@ def _strategy(marks: list[Mark], band: int, client_price: float) -> dict:
     steps = []
     previous = None
     for mark in marks:
-        explain = _explain(previous, mark, shares, units) if previous else dict.fromkeys(
-            ("delta", "gamma", "vega", "theta", "residual"), 0.0,
+        explain = (
+            _explain(previous, mark, shares, units)
+            if previous
+            else dict.fromkeys(
+                ("delta", "gamma", "vega", "theta", "residual"),
+                0.0,
+            )
         )
         before = shares + units * mark.delta
         hedge = round(-before) if previous is None or abs(before) >= band else 0
@@ -91,21 +106,27 @@ def _strategy(marks: list[Mark], band: int, client_price: float) -> dict:
         pnl = cash + shares * mark.spot + units * mark.premium
         peak = max(peak, pnl)
         max_drawdown = max(max_drawdown, peak - pnl)
-        steps.append({
-            "delta_before": before,
-            "hedge_shares": hedge,
-            "stock_shares": shares,
-            "delta_after": shares + units * mark.delta,
-            "pnl": pnl,
-            "explain": {**explain, "entry_edge": entry_edge if previous is None else 0.0, "execution_cost": cost},
-        })
+        steps.append(
+            {
+                "delta_before": before,
+                "hedge_shares": hedge,
+                "stock_shares": shares,
+                "delta_after": shares + units * mark.delta,
+                "pnl": pnl,
+                "explain": {**explain, "entry_edge": entry_edge if previous is None else 0.0, "execution_cost": cost},
+            }
+        )
         previous = mark
     return {
         "band": band,
         "steps": steps,
         "summary": {
-            "pnl": steps[-1]["pnl"], "max_drawdown": max_drawdown, "hedge_trades": trades,
-            "turnover": turnover, "execution_cost": total_cost, "closing_delta": steps[-1]["delta_after"],
+            "pnl": steps[-1]["pnl"],
+            "max_drawdown": max_drawdown,
+            "hedge_trades": trades,
+            "turnover": turnover,
+            "execution_cost": total_cost,
+            "closing_delta": steps[-1]["delta_after"],
         },
     }
 
@@ -115,8 +136,13 @@ def run(band: int = 100) -> dict:
     client_price = round(marks[0].premium + CLIENT_HALF_SPREAD, 2)
     return {
         "scenario": {
-            "symbol": "SPY", "contracts": CONTRACTS, "multiplier": MULTIPLIER, "strike": STRIKE,
-            "starting_days": 30, "client_price": client_price, "stock_half_spread": STOCK_HALF_SPREAD,
+            "symbol": "SPY",
+            "contracts": CONTRACTS,
+            "multiplier": MULTIPLIER,
+            "strike": STRIKE,
+            "starting_days": 30,
+            "client_price": client_price,
+            "stock_half_spread": STOCK_HALF_SPREAD,
             "stock_fee": STOCK_FEE,
         },
         "path": [asdict(mark) for mark in marks],

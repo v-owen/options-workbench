@@ -23,17 +23,17 @@ from .live_futu import FutuLive, build_vol_surface_futu
 from .service import build_surface
 
 __all__ = [
-    "bsm_price",
-    "implied_vol",
+    "FutuLive",
     "bsm_greeks",
+    "bsm_price",
+    "build_surface",
     "build_vol_surface",
     "build_vol_surface_futu",
-    "build_surface",
+    "implied_vol",
+    "main",
     "plot_vol_surface",
     "ql_black_scholes",
     "ql_heston_price",
-    "FutuLive",
-    "main",
 ]
 
 
@@ -104,10 +104,7 @@ def main(argv=None) -> None:
     df = result.df
     label = result.label(args.ticker)
 
-    print(
-        f"{label}: spot={result.spot:.2f}  r={result.rate:.4f}  "
-        f"q={result.dividend_yield:.4f}  options={len(df)}"
-    )
+    print(f"{label}: spot={result.spot:.2f}  r={result.rate:.4f}  q={result.dividend_yield:.4f}  options={len(df)}")
     cols = ["expiry", "K", "moneyness", "bid", "ask", "mid", "iv"]
     if "futu_iv" in df.columns:
         cols.append("futu_iv")

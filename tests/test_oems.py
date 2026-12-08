@@ -1,12 +1,12 @@
 """Order lifecycle tests using the real SQLite paper blotter."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
-import json
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from vol_surface import oems
 from vol_surface.market_data import Quote, Snapshot
@@ -109,7 +109,9 @@ def test_hk_market_order_cancel_keeps_fills(client, ticket):
     assert created["symbol"] == "00700"
     assert created["currency"] == "HKD"
     order_url = f"/api/oems/orders/{ticket['id']}"
-    assert client.post(f"{order_url}/executions", json={"quantity": 2, "price": "3.05", "revision": 1}).status_code == 201
+    assert (
+        client.post(f"{order_url}/executions", json={"quantity": 2, "price": "3.05", "revision": 1}).status_code == 201
+    )
     assert client.patch(order_url, json={"quantity": 2, "revision": 2}).status_code == 422
     cancelled = client.post(f"{order_url}/cancel", json={"revision": 2}).json()
     assert cancelled["status"] == "cancelled"
@@ -220,9 +222,15 @@ def test_option_choices_normalizes_symbol_and_returns_contracts(client, monkeypa
         }
 
     monkeypatch.setattr(oems, "available_contracts", choices)
-    response = client.post("/api/oems/market/options", json={
-        "market": "US", "symbol": "spy", "option_type": "call", "expiry": None,
-    })
+    response = client.post(
+        "/api/oems/market/options",
+        json={
+            "market": "US",
+            "symbol": "spy",
+            "option_type": "call",
+            "expiry": None,
+        },
+    )
 
     assert response.status_code == 200
     assert response.json()["symbol"] == "SPY"

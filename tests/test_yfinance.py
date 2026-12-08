@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+
 from vol_surface import market_data
 from vol_surface.core import build_vol_surface
 
@@ -86,10 +87,8 @@ def fake_yfinance(monkeypatch):
     return module
 
 
-def test_build_vol_surface_vectorized_filters(fake_yfinance):
-    df, spot, rate, q = build_vol_surface(
-        "FAKE", r=0.03, q=0.0, min_oi=5, max_expiries=1, delay=0
-    )
+def test_build_vol_surface_auto_falls_back_to_last_trade(fake_yfinance):
+    df, spot, rate, q = build_vol_surface("FAKE", r=0.03, q=0.0, min_oi=5, max_expiries=1, use="auto", delay=0)
 
     assert spot == 101.0
     assert rate == 0.03
@@ -105,10 +104,32 @@ def test_build_vol_surface_vectorized_filters(fake_yfinance):
     assert fallback["moneyness"] == pytest.approx(105.0 / 101.0)
 
 
+def test_build_vol_surface_mid_requires_a_two_sided_quote(fake_yfinance):
+    df, *_ = build_vol_surface("FAKE", r=0.03, q=0.0, min_oi=5, max_expiries=1, use="mid", delay=0)
+    assert set(df["K"]) == {100.0}
+
+
+def test_build_vol_surface_applies_spread_filter(fake_yfinance):
+    with pytest.raises(ValueError, match="No usable options"):
+        build_vol_surface(
+            "FAKE",
+            r=0.03,
+            q=0.0,
+            min_oi=5,
+            max_expiries=1,
+            use="mid",
+            max_spread=0.01,
+            delay=0,
+        )
+
+
+def test_build_vol_surface_rejects_unknown_option_type(fake_yfinance):
+    with pytest.raises(ValueError, match="option_type"):
+        build_vol_surface("FAKE", option_type="banana", delay=0)
+
+
 def test_build_vol_surface_uses_last_when_asked(fake_yfinance):
-    df, *_ = build_vol_surface(
-        "FAKE", r=0.03, q=0.0, use="last", max_expiries=1, delay=0
-    )
+    df, *_ = build_vol_surface("FAKE", r=0.03, q=0.0, use="last", max_expiries=1, delay=0)
     assert df[df["K"] == 100.0].iloc[0]["mid"] == pytest.approx(5.1)
     assert df[df["K"] == 105.0].iloc[0]["mid"] == pytest.approx(2.9)
 
@@ -128,14 +149,21 @@ def test_available_contracts_returns_real_expiries_and_nearest_strike(fake_yfina
 def test_yahoo_option_derives_delta_from_last_trade_instead_of_bad_provider_iv():
     expiry = date.today() + timedelta(days=30)
     contract = market_data.Contract(expiry, Decimal("100"), "call")
-    quote = market_data._yahoo_option("FAKE", contract, {
-        "contractSymbol": f"FAKE{expiry:%y%m%d}C00100000",
-        "contractSize": "REGULAR",
-        "bid": 0.0,
-        "ask": 0.0,
-        "lastPrice": 5.0,
-        "impliedVolatility": 0.0001,
-    }, spot=100.0, rate=0.04, dividend=0.0)
+    quote = market_data._yahoo_option(
+        "FAKE",
+        contract,
+        {
+            "contractSymbol": f"FAKE{expiry:%y%m%d}C00100000",
+            "contractSize": "REGULAR",
+            "bid": 0.0,
+            "ask": 0.0,
+            "lastPrice": 5.0,
+            "impliedVolatility": 0.0001,
+        },
+        spot=100.0,
+        rate=0.04,
+        dividend=0.0,
+    )
 
     assert quote.multiplier == 100
     assert quote.delta_basis == "last IV"
@@ -146,14 +174,34 @@ def test_yahoo_option_prefers_midpoint_and_rejects_impossible_price():
     expiry = date.today() + timedelta(days=30)
     contract = market_data.Contract(expiry, Decimal("100"), "call")
     symbol = f"FAKE{expiry:%y%m%d}C00100000"
-    midpoint = market_data._yahoo_option("FAKE", contract, {
-        "contractSymbol": symbol, "contractSize": "REGULAR",
-        "bid": 4.9, "ask": 5.1, "lastPrice": 30.0,
-    }, spot=100.0, rate=0.04, dividend=0.0)
-    impossible = market_data._yahoo_option("FAKE", contract, {
-        "contractSymbol": symbol, "contractSize": "REGULAR",
-        "bid": 0.0, "ask": 0.0, "lastPrice": 101.0,
-    }, spot=100.0, rate=0.04, dividend=0.0)
+    midpoint = market_data._yahoo_option(
+        "FAKE",
+        contract,
+        {
+            "contractSymbol": symbol,
+            "contractSize": "REGULAR",
+            "bid": 4.9,
+            "ask": 5.1,
+            "lastPrice": 30.0,
+        },
+        spot=100.0,
+        rate=0.04,
+        dividend=0.0,
+    )
+    impossible = market_data._yahoo_option(
+        "FAKE",
+        contract,
+        {
+            "contractSymbol": symbol,
+            "contractSize": "REGULAR",
+            "bid": 0.0,
+            "ask": 0.0,
+            "lastPrice": 101.0,
+        },
+        spot=100.0,
+        rate=0.04,
+        dividend=0.0,
+    )
 
     assert midpoint.delta_basis == "midpoint IV"
     assert midpoint.delta == pytest.approx(0.54, abs=0.04)
@@ -163,11 +211,14 @@ def test_yahoo_option_prefers_midpoint_and_rejects_impossible_price():
 
 def test_yahoo_underlying_drops_a_spread_that_does_not_contain_the_last_trade():
     ticker = _FakeTicker("FAKE")
-    quote = market_data._yahoo_underlying(ticker, {
-        "regularMarketPrice": 100.0,
-        "bid": 110.0,
-        "ask": 120.0,
-    })
+    quote = market_data._yahoo_underlying(
+        ticker,
+        {
+            "regularMarketPrice": 100.0,
+            "bid": 110.0,
+            "ask": 120.0,
+        },
+    )
 
     assert quote.bid is None
     assert quote.ask is None
@@ -191,9 +242,7 @@ def test_build_vol_surface_reports_no_price_data(monkeypatch):
         def history(self, **kwargs):
             return pd.DataFrame()
 
-    monkeypatch.setitem(
-        sys.modules, "yfinance", SimpleNamespace(Ticker=EmptyTicker)
-    )
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=EmptyTicker))
     with pytest.raises(ValueError, match="No price data"):
         build_vol_surface("NOPE")
 

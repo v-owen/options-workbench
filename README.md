@@ -37,19 +37,21 @@ Market data comes from two sources:
 - `futu` — live HK chains with the broker's own IV and Greeks, pulled from
   Futu OpenD over an SSH tunnel to the machine that holds your Futu login.
 
-Pricing and IV inversion use a vectorized numpy Black-Scholes solver; `vollib`
-and QuantLib are there for cross-checks. `plotly` draws the surface.
+Pricing and IV inversion use a vectorized numpy Black-Scholes solver. QuantLib
+provides separate Black-Scholes and Heston checks. `plotly` draws the surface.
 
 FastAPI serves the API and the plain JavaScript UI. SQLite stores orders,
 fills, mock books, and stock hedges. Surface requests are cached so two browser
-tabs do not exhaust Futu's option-chain quota. The Futu dependency is optional,
-and the test suite currently contains 90 tests.
+tabs do not exhaust Futu's option-chain quota. The Futu dependency is optional.
+The test suite covers pricing, market-data adapters, order lifecycle, exchange
+matching, TCA, portfolio accounting, and the HTTP API.
 
 ## Install
 
 ```bash
 uv sync                 # web UI + yfinance: no Futu account or OpenD needed
 uv sync --extra futu    # optional: add the live HK source via Futu OpenD
+uv sync --extra notebook # optional: add Jupyter Lab
 ```
 
 You only need `futu-api` for live HK data. Everything else runs without it.
@@ -268,9 +270,12 @@ The web UI and CLI offer the choices above. Choose two distinct fields for
 raises `ValueError`. Quote metrics need enough variation to form a 2D grid.
 The `futu_iv` and `futu_delta` heights require the Futu source.
 
-`build_vol_surface` uses mid prices and drops zero bid/ask. It estimates `r`
-from the 13-week T-bill (`^IRX`) and `q` from trailing dividends; both can be
-overridden. The underlying's name is on `df.attrs["name"]`.
+`build_vol_surface` uses two-sided mid prices by default. Set `use="auto"` to
+fall back to the last trade or `use="last"` to ignore the book. The relative
+spread filter applies to both sources, and `max_spread=0` disables it. The
+builder estimates `r` from the 13-week T-bill (`^IRX`) and `q` from trailing
+dividends; both can be overridden. The underlying's name is on
+`df.attrs["name"]`.
 
 ## Layout
 
@@ -294,8 +299,6 @@ scripts/                       start scripts
 
 ## Gotchas
 
-- `vollib` argument order is `black_scholes_merton(flag, S, K, t, r, sigma, q)`
-  — `sigma` before `q`.
 - `py_vollib_vectorized` was dropped (last release 2021, broken under modern
   numba); the numpy solver in `core.py` replaces it.
 - HK defaults: `r=0.035` (HKD proxy), `q=0`.

@@ -29,7 +29,9 @@ def _basis_points(cost: Decimal, notional: Decimal) -> str:
 def _execution_rows(db: sqlite3.Connection, market: Market | None, venue: Venue | None) -> list[sqlite3.Row]:
     rows = []
     if venue != "paper_hedge":
-        rows.extend(db.execute("""
+        rows.extend(
+            db.execute(
+                """
             SELECT e.id AS execution_id, e.order_id, o.market, o.symbol, o.expiry, o.strike, o.option_type,
                 o.side, e.quantity, e.price, e.executed_at, a.multiplier, a.bid + a.ask AS midpoint_twice,
                 r.routed_at AS benchmark_at, a.id AS benchmark_book_id, m.book_id AS fill_book_id,
@@ -40,9 +42,14 @@ def _execution_rows(db: sqlite3.Connection, market: Market | None, venue: Venue 
             LEFT JOIN mock_books a ON a.id = r.arrival_book_id
             WHERE (? IS NULL OR o.market = ?)
             ORDER BY e.id DESC
-        """, (market, market)))
+        """,
+                (market, market),
+            )
+        )
     if venue in (None, "paper_hedge"):
-        rows.extend(db.execute("""
+        rows.extend(
+            db.execute(
+                """
             SELECT h.id AS execution_id, NULL AS order_id, h.market, h.symbol, NULL AS expiry, NULL AS strike,
                 NULL AS option_type, CASE WHEN h.shares > 0 THEN 'buy' ELSE 'sell' END AS side,
                 ABS(h.shares) AS quantity, h.price, h.executed_at, 1 AS multiplier, a.midpoint_twice,
@@ -51,10 +58,14 @@ def _execution_rows(db: sqlite3.Connection, market: Market | None, venue: Venue 
             FROM hedge_executions h LEFT JOIN hedge_arrivals a ON a.execution_id = h.id
             WHERE (? IS NULL OR h.market = ?)
             ORDER BY h.rowid DESC
-        """, (market, market)))
+        """,
+                (market, market),
+            )
+        )
     return sorted(
         (row for row in rows if venue is None or row["venue"] == venue),
-        key=lambda row: row["executed_at"], reverse=True,
+        key=lambda row: row["executed_at"],
+        reverse=True,
     )
 
 
@@ -71,9 +82,12 @@ def report(db: sqlite3.Connection, scale: int, market: Market | None, venue: Ven
         strike = row["strike"]
         midpoint_twice = row.pop("midpoint_twice")
         row.update(
-            currency=currency, price=_decimal_text(price),
+            currency=currency,
+            price=_decimal_text(price),
             strike=_decimal_text(Decimal(strike) / scale) if strike is not None else None,
-            arrival_mid=None, slippage_bps=None, slippage_cost=None,
+            arrival_mid=None,
+            slippage_bps=None,
+            slippage_cost=None,
         )
         counts[currency] = counts.get(currency, 0) + 1
         if midpoint_twice is not None:

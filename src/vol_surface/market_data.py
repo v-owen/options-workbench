@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from time import monotonic
@@ -14,7 +14,14 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from .core import _as_float, _default_dividend_yield, _default_rate, bsm_greeks, implied_vol
+from .core import (
+    _as_float,
+    _default_dividend_yield,
+    _default_rate,
+    _expiry_metrics,
+    bsm_greeks,
+    implied_vol,
+)
 from .live_futu import FutuLive, normalize_code
 
 Market = Literal["US", "HK"]
@@ -143,9 +150,14 @@ def _futu_snapshot(symbol: str, contracts: tuple[Contract, ...]) -> Snapshot:
         raise ValueError(f"No Futu quote for {code}.")
     rows = quotes.drop_duplicates("code").set_index("code")
     return Snapshot(
-        "Futu OpenD", datetime.now(UTC), _futu_quote(rows.loc[code]),
-        {contract: _futu_quote(rows.loc[option_code], contract)
-         for contract, option_code in selected.items() if option_code in rows.index},
+        "Futu OpenD",
+        datetime.now(UTC),
+        _futu_quote(rows.loc[code]),
+        {
+            contract: _futu_quote(rows.loc[option_code], contract)
+            for contract, option_code in selected.items()
+            if option_code in rows.index
+        },
     )
 
 
@@ -162,7 +174,7 @@ def _yahoo_underlying(ticker, info) -> Quote:
             time_label = "Last 5-minute bar"
     bid = _positive(info.get("bid"))
     ask = _positive(info.get("ask"))
-    if bid is not None and ask is not None and last is not None and not bid <= last <= ask:
+    if bid is not None and ask is not None and (bid > ask or (last is not None and not bid <= last <= ask)):
         # Yahoo occasionally combines a stale last trade with unrelated bid/ask fields.
         bid = ask = None
     quote = Quote(bid, ask, last, as_of, time_label)
@@ -180,21 +192,34 @@ def _yahoo_option(ticker, contract: Contract, row, spot: float | None, rate: flo
     last = _positive(row.get("lastPrice"))
     quote = Quote(bid, ask, last)
     option_price, price_basis = quote.mark_price()
-    expiry_close = datetime.combine(contract.expiry, time(16), MARKET_ZONE["US"])
-    years = (expiry_close - datetime.now(UTC)).total_seconds() / (365 * 86400)
+    _, years = _expiry_metrics(contract.expiry.isoformat(), "America/New_York")
     delta = None
     delta_basis = None
     if spot and option_price and years > 0:
-        iv = float(implied_vol(
-            contract.option_type, option_price, spot, float(contract.strike), years, rate, dividend,
-        ))
+        iv = float(
+            implied_vol(
+                contract.option_type,
+                option_price,
+                spot,
+                float(contract.strike),
+                years,
+                rate,
+                dividend,
+            )
+        )
         if math.isfinite(iv):
             greeks = bsm_greeks(contract.option_type, spot, float(contract.strike), years, rate, dividend, iv)
             delta = _delta(greeks["delta"], contract.option_type)
             delta_basis = f"{price_basis} IV" if delta is not None else None
     return Quote(
-        bid, ask, last, _timestamp(row.get("lastTradeDate"), "US"), "Last trade",
-        delta, multiplier, delta_basis,
+        bid,
+        ask,
+        last,
+        _timestamp(row.get("lastTradeDate"), "US"),
+        "Last trade",
+        delta,
+        multiplier,
+        delta_basis,
     )
 
 
@@ -250,7 +275,7 @@ def _choice_payload(source: str, expiries: list[str], selected: str, strikes, sp
     suggested = min(strike_values, key=lambda strike: abs(strike - reference))
     suggested_index = strike_values.index(suggested)
     start = max(0, min(suggested_index - 10, len(strike_values) - 21))
-    nearby = strike_values[start:start + 21]
+    nearby = strike_values[start : start + 21]
     return {
         "source": source,
         "expiries": expiries,

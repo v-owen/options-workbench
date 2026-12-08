@@ -47,16 +47,24 @@ class BookKey(NamedTuple):
 
     @classmethod
     def from_order(cls, row: sqlite3.Row) -> BookKey:
-        return cls(row["market"], normalize_symbol(row["market"], row["symbol"]),
-                   row["expiry"], row["strike"], row["option_type"])
+        return cls(
+            row["market"],
+            normalize_symbol(row["market"], row["symbol"]),
+            row["expiry"],
+            row["strike"],
+            row["option_type"],
+        )
 
 
 def current_book(db: sqlite3.Connection, key: BookKey) -> sqlite3.Row | None:
-    return db.execute("""
+    return db.execute(
+        """
         SELECT * FROM mock_books
         WHERE market = ? AND symbol = ? AND expiry = ? AND strike = ? AND option_type = ?
         ORDER BY rowid DESC LIMIT 1
-    """, key).fetchone()
+    """,
+        key,
+    ).fetchone()
 
 
 def current_books(db: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -73,21 +81,28 @@ def next_priority(db: sqlite3.Connection) -> int:
 
 
 def record_option_fill(db: sqlite3.Connection, order_id: str, quantity: int, price: int, now: str) -> int:
-    execution = db.execute("""
+    execution = db.execute(
+        """
         INSERT INTO executions (order_id, quantity, price, executed_at) VALUES (?, ?, ?, ?)
-    """, (order_id, quantity, price, now))
-    db.execute("""
+    """,
+        (order_id, quantity, price, now),
+    )
+    db.execute(
+        """
         UPDATE orders SET filled_quantity = filled_quantity + ?, filled_value = filled_value + ?,
             revision = revision + 1, updated_at = ?
         WHERE id = ?
-    """, (quantity, quantity * price, now, order_id))
+    """,
+        (quantity, quantity * price, now, order_id),
+    )
     return execution.lastrowid
 
 
 def match_book(db: sqlite3.Connection, book: sqlite3.Row, now: str) -> None:
     """Use the transaction's current depth. Route and match calls share the same write lock."""
     key = BookKey.from_order(book)
-    pending = db.execute("""
+    pending = db.execute(
+        """
         SELECT o.*
         FROM orders o JOIN mock_routes r ON r.order_id = o.id
         WHERE o.market = ? AND REPLACE(o.symbol, '.', '-') = ? AND o.expiry = ?
@@ -96,7 +111,9 @@ def match_book(db: sqlite3.Connection, book: sqlite3.Row, now: str) -> None:
         ORDER BY o.order_type = 'market' DESC,
             CASE o.side WHEN 'buy' THEN -o.limit_price ELSE o.limit_price END,
             r.priority
-    """, key).fetchall()
+    """,
+        key,
+    ).fetchall()
     prices = {"buy": book["ask"], "sell": book["bid"]}
     depth = {"buy": book["ask_remaining"], "sell": book["bid_remaining"]}
     for order in pending:
@@ -112,11 +129,17 @@ def match_book(db: sqlite3.Connection, book: sqlite3.Row, now: str) -> None:
             db.execute("INSERT INTO mock_fills VALUES (?, ?)", (execution_id, book["id"]))
             depth[side] -= filled
         if limit is None and filled < leaves:
-            db.execute("""
+            db.execute(
+                """
                 UPDATE orders SET cancelled = 1, revision = revision + 1, updated_at = ?
                 WHERE id = ?
-            """, (now, order["id"]))
+            """,
+                (now, order["id"]),
+            )
     if depth["buy"] != book["ask_remaining"] or depth["sell"] != book["bid_remaining"]:
-        db.execute("""
+        db.execute(
+            """
             UPDATE mock_books SET bid_remaining = ?, ask_remaining = ? WHERE id = ?
-        """, (depth["sell"], depth["buy"], book["id"]))
+        """,
+            (depth["sell"], depth["buy"], book["id"]),
+        )

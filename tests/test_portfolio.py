@@ -19,21 +19,33 @@ def client(monkeypatch, tmp_path):
 
 def contract(market="US", symbol="SPY", days=7):
     return {
-        "market": market, "symbol": symbol, "expiry": (date.today() + timedelta(days=days)).isoformat(),
-        "strike": "700", "option_type": "call",
+        "market": market,
+        "symbol": symbol,
+        "expiry": (date.today() + timedelta(days=days)).isoformat(),
+        "strike": "700",
+        "option_type": "call",
     }
 
 
 def fill(client, instrument, side, quantity, price):
     ticket = {
-        **instrument, "id": str(uuid4()), "side": side, "order_type": "market",
-        "quantity": quantity, "limit_price": None,
+        **instrument,
+        "id": str(uuid4()),
+        "side": side,
+        "order_type": "market",
+        "quantity": quantity,
+        "limit_price": None,
     }
     order = client.post("/api/oems/orders", json=ticket)
     assert order.status_code == 201, order.text
-    result = client.post(f"/api/oems/orders/{ticket['id']}/executions", json={
-        "revision": 1, "quantity": quantity, "price": str(price),
-    })
+    result = client.post(
+        f"/api/oems/orders/{ticket['id']}/executions",
+        json={
+            "revision": 1,
+            "quantity": quantity,
+            "price": str(price),
+        },
+    )
     assert result.status_code == 201, result.text
 
 
@@ -57,16 +69,33 @@ def test_short_position_reversal_uses_fill_price_for_new_long_lot(client):
     fill(client, option, "sell", 1, 6)
     fill(client, option, "buy", 1, 2)
     fill(client, option, "buy", 3, 5)
-    published = client.post("/api/oems/exchange/books", json={
-        **option, "id": str(uuid4()), "bid": "5.9", "ask": "6.1", "bid_size": 5,
-        "ask_size": 5, "multiplier": 100,
-    })
+    published = client.post(
+        "/api/oems/exchange/books",
+        json={
+            **option,
+            "id": str(uuid4()),
+            "bid": "5.9",
+            "ask": "6.1",
+            "bid_size": 5,
+            "ask_size": 5,
+            "multiplier": 100,
+        },
+    )
     assert published.status_code == 201
     result = client.get("/api/oems/portfolio").json()
     assert result["positions"][0] == {
-        **option, "currency": "USD", "quantity": 1, "multiplier": 100, "average_cost": "5",
-        "realized_pnl": "0", "unrealized_pnl": "100", "mark": "6", "mark_source": "Mock exchange",
-        "mark_basis": "midpoint", "mark_as_of": published.json()["published_at"], "issue": None,
+        **option,
+        "currency": "USD",
+        "quantity": 1,
+        "multiplier": 100,
+        "average_cost": "5",
+        "realized_pnl": "0",
+        "unrealized_pnl": "100",
+        "mark": "6",
+        "mark_source": "Mock exchange",
+        "mark_basis": "midpoint",
+        "mark_as_of": published.json()["published_at"],
+        "issue": None,
     }
     assert result["summary"][0]["mark_coverage"] == [1, 1]
 
@@ -83,9 +112,12 @@ def test_missing_sizes_and_marks_remain_visible_and_separate_by_currency(client,
     def quotes(market, symbol, contracts):
         if market == "HK":
             raise ConnectionError
-        return Snapshot("Test feed", datetime.now(UTC), Quote(None, None, 699), {
-            item: Quote(None, None, 7, multiplier=100) for item in contracts
-        })
+        return Snapshot(
+            "Test feed",
+            datetime.now(UTC),
+            Quote(None, None, 699),
+            {item: Quote(None, None, 7, multiplier=100) for item in contracts},
+        )
 
     monkeypatch.setattr(oems, "market_snapshot", quotes)
     result = client.get("/api/oems/portfolio", params={"marks": "market"}).json()
@@ -104,9 +136,12 @@ def test_hedge_stock_uses_saved_midpoint_and_expired_options_need_settlement(cli
         db.execute("UPDATE orders SET expiry = '2000-01-01'")
         hedge_id = str(uuid4())
         now = datetime.now(UTC).isoformat()
-        db.execute("""
+        db.execute(
+            """
             INSERT INTO hedge_executions VALUES (?, 'US', 'SPY', -100, 700000000, 'bid', 'Saved provider', NULL, ?, ?)
-        """, (hedge_id, now, now))
+        """,
+            (hedge_id, now, now),
+        )
         db.execute("INSERT INTO hedge_arrivals VALUES (?, 1401000000)", (hedge_id,))
     positions = client.get("/api/oems/portfolio").json()["positions"]
     stock = next(row for row in positions if row["option_type"] is None)

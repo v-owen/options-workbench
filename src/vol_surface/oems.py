@@ -299,16 +299,29 @@ def submit_order(request: NewOrder):
         if _expired(request.market, expiry):
             raise HTTPException(422, "Choose an option expiry that is today or later.")
         now = _now()
-        db.execute("""
+        db.execute(
+            """
             INSERT INTO orders (
                 id, original_request, market, symbol, expiry, strike, option_type,
                 side, order_type, quantity, limit_price, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            order_id, original, request.market, request.symbol, expiry, _ticks(request.strike),
-            request.option_type, request.side, request.order_type, request.quantity,
-            _ticks(request.limit_price), now, now,
-        ))
+        """,
+            (
+                order_id,
+                original,
+                request.market,
+                request.symbol,
+                expiry,
+                _ticks(request.strike),
+                request.option_type,
+                request.side,
+                request.order_type,
+                request.quantity,
+                _ticks(request.limit_price),
+                now,
+                now,
+            ),
+        )
         return _order_payload(_find_order(db, request.id))
 
 
@@ -324,15 +337,21 @@ def amend_order(order_id: UUID, request: Amendment):
             raise HTTPException(422, str(exc)) from exc
         limit = _ticks(request.limit_price)
         now = _now()
-        db.execute("""
+        db.execute(
+            """
             UPDATE orders SET quantity = ?, limit_price = ?, revision = revision + 1, updated_at = ?
             WHERE id = ?
-        """, (request.quantity, limit, now, str(order_id)))
+        """,
+            (request.quantity, limit, now, str(order_id)),
+        )
         if order["venue"] == "mock_exchange":
             if limit != order["limit_price"] or request.quantity > order["quantity"]:
-                db.execute("""
+                db.execute(
+                    """
                     UPDATE mock_routes SET priority = ? WHERE order_id = ?
-                """, (mock_exchange.next_priority(db), str(order_id)))
+                """,
+                    (mock_exchange.next_priority(db), str(order_id)),
+                )
             book = mock_exchange.current_book(db, mock_exchange.BookKey.from_order(order))
             mock_exchange.match_book(db, book, now)
         return _order_payload(_find_order(db, order_id))
@@ -358,16 +377,22 @@ def record_fill(order_id: UUID, request: Fill):
 def cancel_order(order_id: UUID, request: OrderRevision):
     with _database(write=True) as db:
         _working_order(db, order_id, request.revision)
-        db.execute("""
+        db.execute(
+            """
             UPDATE orders SET cancelled = 1, revision = revision + 1, updated_at = ?
             WHERE id = ?
-        """, (_now(), str(order_id)))
+        """,
+            (_now(), str(order_id)),
+        )
         return _order_payload(_find_order(db, order_id))
 
 
 def _mock_book_payload(book: sqlite3.Row) -> dict:
     return {
-        **dict(book), "strike": _price(book["strike"]), "bid": _price(book["bid"]), "ask": _price(book["ask"]),
+        **dict(book),
+        "strike": _price(book["strike"]),
+        "bid": _price(book["bid"]),
+        "ask": _price(book["ask"]),
         "currency": MARKET_CURRENCY[book["market"]],
     }
 
@@ -399,7 +424,11 @@ def hedge_replay(band: Annotated[int, Query(ge=1, le=1000)] = 100):
 @router.post("/exchange/books", status_code=201)
 def publish_mock_book(request: MockBookRequest):
     key = mock_exchange.BookKey(
-        request.market, request.symbol, request.expiry.isoformat(), _ticks(request.strike), request.option_type,
+        request.market,
+        request.symbol,
+        request.expiry.isoformat(),
+        _ticks(request.strike),
+        request.option_type,
     )
     book_id = str(request.id)
     terms = (_ticks(request.bid), _ticks(request.ask), request.bid_size, request.ask_size, request.multiplier)
@@ -416,12 +445,15 @@ def publish_mock_book(request: MockBookRequest):
         if previous is not None and previous["multiplier"] != request.multiplier:
             raise HTTPException(422, "The multiplier must match the existing book for this contract.")
         now = _now()
-        book = db.execute("""
+        book = db.execute(
+            """
             INSERT INTO mock_books (
                 id, market, symbol, expiry, strike, option_type, bid, ask, bid_size, ask_size,
                 multiplier, bid_remaining, ask_remaining, published_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
-        """, (book_id, *key, *terms, request.bid_size, request.ask_size, now)).fetchone()
+        """,
+            (book_id, *key, *terms, request.bid_size, request.ask_size, now),
+        ).fetchone()
         mock_exchange.match_book(db, book, now)
         return _mock_book_payload(mock_exchange.current_book(db, key))
 
@@ -437,9 +469,12 @@ def route_to_mock_exchange(order_id: UUID, request: OrderRevision):
         if book is None:
             raise HTTPException(409, "Publish a mock book for this contract before routing the order.")
         now = _now()
-        db.execute("""
+        db.execute(
+            """
             INSERT INTO mock_routes (order_id, arrival_book_id, priority, routed_at) VALUES (?, ?, ?, ?)
-        """, (str(order_id), book["id"], mock_exchange.next_priority(db), now))
+        """,
+            (str(order_id), book["id"], mock_exchange.next_priority(db), now),
+        )
         db.execute("UPDATE orders SET revision = revision + 1, updated_at = ? WHERE id = ?", (now, str(order_id)))
         mock_exchange.match_book(db, book, now)
         return _order_payload(_find_order(db, order_id))
@@ -496,7 +531,11 @@ def option_quote(request: OptionInstrument):
 @router.post("/market/options")
 def option_choices(request: OptionLookup):
     choices = _market_data_result(
-        available_contracts, request.market, request.symbol, request.expiry, request.option_type,
+        available_contracts,
+        request.market,
+        request.symbol,
+        request.expiry,
+        request.option_type,
     )
     return {
         "market": request.market,
@@ -508,7 +547,8 @@ def option_choices(request: OptionLookup):
 
 def _positions(db: sqlite3.Connection, market: Market, symbol: str) -> tuple[dict[Contract, int], int]:
     today = datetime.now(MARKET_ZONE[market]).date().isoformat()
-    options = db.execute("""
+    options = db.execute(
+        """
         SELECT expiry, strike, option_type,
             SUM(CASE side WHEN 'buy' THEN filled_quantity ELSE -filled_quantity END) AS contracts
         FROM orders
@@ -516,13 +556,20 @@ def _positions(db: sqlite3.Connection, market: Market, symbol: str) -> tuple[dic
         GROUP BY expiry, strike, option_type
         HAVING contracts <> 0
         ORDER BY expiry, strike, option_type
-    """, (market, symbol, today)).fetchall()
-    shares = db.execute("""
+    """,
+        (market, symbol, today),
+    ).fetchall()
+    shares = db.execute(
+        """
         SELECT COALESCE(SUM(shares), 0) FROM hedge_executions WHERE market = ? AND symbol = ?
-    """, (market, symbol)).fetchone()[0]
+    """,
+        (market, symbol),
+    ).fetchone()[0]
     return {
-        Contract(date.fromisoformat(row["expiry"]), Decimal(row["strike"]) / SCALE, row["option_type"]):
-        row["contracts"] for row in options
+        Contract(date.fromisoformat(row["expiry"]), Decimal(row["strike"]) / SCALE, row["option_type"]): row[
+            "contracts"
+        ]
+        for row in options
     }, shares
 
 
@@ -536,15 +583,17 @@ def preview_hedge(request: Instrument):
         quote = snapshot.options.get(contract)
         delta = quote.delta if quote else None
         multiplier = quote.multiplier if quote else None
-        details.append({
-            **asdict(contract),
-            "strike": str(contract.strike),
-            "contracts": quantity,
-            "delta": delta,
-            "delta_basis": quote.delta_basis if quote else None,
-            "multiplier": multiplier,
-            "stock_delta": quantity * multiplier * delta if multiplier is not None and delta is not None else None,
-        })
+        details.append(
+            {
+                **asdict(contract),
+                "strike": str(contract.strike),
+                "contracts": quantity,
+                "delta": delta,
+                "delta_basis": quote.delta_basis if quote else None,
+                "multiplier": multiplier,
+                "stock_delta": quantity * multiplier * delta if multiplier is not None and delta is not None else None,
+            }
+        )
     result = {
         **_snapshot_payload(request, snapshot),
         "positions": details,
@@ -558,7 +607,11 @@ def preview_hedge(request: Instrument):
     result["net_delta"] = net_delta
     adjustment = round(-net_delta)
     if adjustment == 0:
-        note = "No open option or stock position." if not positions and not shares else "No whole-share adjustment is needed."
+        note = (
+            "No open option or stock position."
+            if not positions and not shares
+            else "No whole-share adjustment is needed."
+        )
         return {**result, "note": note}
     price, basis = snapshot.underlying.paper_price("buy" if adjustment > 0 else "sell")
     if price is None or (ticks := round(price * SCALE)) <= 0:
@@ -566,13 +619,24 @@ def preview_hedge(request: Instrument):
 
     preview_id = uuid4()
     bid, ask = snapshot.underlying.bid, snapshot.underlying.ask
-    midpoint_twice = round(bid * SCALE) + round(ask * SCALE) if (
-        bid is not None and ask is not None and 0 < bid <= ask and round(bid * SCALE) > 0
-    ) else None
+    midpoint_twice = (
+        round(bid * SCALE) + round(ask * SCALE)
+        if (bid is not None and ask is not None and 0 < bid <= ask and round(bid * SCALE) > 0)
+        else None
+    )
     preview = HedgePreview(
-        request.market, request.symbol, positions, shares, adjustment, ticks, basis,
-        snapshot.source, snapshot.underlying.as_of, snapshot.fetched_at.isoformat(),
-        midpoint_twice, monotonic() + HEDGE_PREVIEW_SECONDS,
+        request.market,
+        request.symbol,
+        positions,
+        shares,
+        adjustment,
+        ticks,
+        basis,
+        snapshot.source,
+        snapshot.underlying.as_of,
+        snapshot.fetched_at.isoformat(),
+        midpoint_twice,
+        monotonic() + HEDGE_PREVIEW_SECONDS,
     )
     with _preview_lock:
         _hedge_previews[preview_id] = preview
@@ -614,14 +678,25 @@ def record_hedge(request: HedgeConfirmation):
             raise HTTPException(409, "Preview expired. Calculate the hedge again.")
         if _positions(db, preview.market, preview.symbol) != (preview.positions, preview.stock):
             raise HTTPException(409, "Positions changed. Calculate the hedge again.")
-        row = db.execute("""
+        row = db.execute(
+            """
             INSERT INTO hedge_executions (
                 id, market, symbol, shares, price, price_basis, source, quote_as_of, fetched_at, executed_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
-        """, (
-            key, preview.market, preview.symbol, preview.shares, preview.price, preview.price_basis,
-            preview.source, preview.quote_as_of, preview.fetched_at, _now(),
-        )).fetchone()
+        """,
+            (
+                key,
+                preview.market,
+                preview.symbol,
+                preview.shares,
+                preview.price,
+                preview.price_basis,
+                preview.source,
+                preview.quote_as_of,
+                preview.fetched_at,
+                _now(),
+            ),
+        ).fetchone()
         if preview.midpoint_twice is not None:
             db.execute("INSERT INTO hedge_arrivals VALUES (?, ?)", (key, preview.midpoint_twice))
         return _hedge_payload(row)

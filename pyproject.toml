@@ -6,16 +6,13 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
-    "jupyterlab>=4.6.6",
     "numpy>=2.5.5",
     "pandas>=3.1.1",
     "plotly>=7.2.0",
     "pydantic>=2",
-    "py-vollib>=1.0.12",
     "quantlib>=1.44",
     "scipy>=1.18.1",
     "uvicorn[standard]>=0.55.0",
-    "vollib>=1.0.11",
     "yfinance>=1.8.0",
 ]
 
@@ -24,6 +21,9 @@ dependencies = [
 # install and run without a Futu account, OpenD, or the futu-api SDK.
 futu = [
     "futu-api>=10.12.7208",
+]
+notebook = [
+    "jupyterlab>=4.6.6",
 ]
 
 [project.scripts]
@@ -41,9 +41,18 @@ module-name = "vol_surface"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18",
     "pytest>=8",
+    "ruff>=0.17",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "RUF"]
